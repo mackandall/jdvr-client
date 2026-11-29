@@ -46,6 +46,13 @@ data class OverrunMarksData(
     fun recording(programId: String) = recordings.firstOrNull { it.programId == programId }
 
     fun shift(programId: String) = shifted.firstOrNull { it.programId == programId }
+
+    /** Recordings on this channel still running past their listed end into extra time (the row's red strip). */
+    fun tails(channelId: String) = recordings.filter { it.channelId == channelId && it.tailUntil != null }
+
+    /** The recording on this channel that still takes the channel at [at], past its own listed end. */
+    fun tailAt(channelId: String, at: LocalDateTime) =
+        tails(channelId).firstOrNull { r -> r.listedEnd?.let { !at.isBefore(it) } == true && at.isBefore(r.tailUntil) }
 }
 
 @Serializable
@@ -83,6 +90,7 @@ data class OverrunRecording(
     @SerialName("Recording") val recording: Boolean = false,
     @SerialName("EndUtc") val endUtc: String = "",
     @SerialName("GameTitle") val gameTitle: String = "",
+    @SerialName("Title") val title: String = "",
     @SerialName("GameStatus") val gameStatus: String = "",
     @SerialName("Score") val score: String = "",
 ) {
@@ -117,6 +125,12 @@ data class OverrunRecording(
 
     /** When it records until now (listed end + extra). */
     val newEnd get() = overrunTime(endUtc)?.plusMinutes(total.toLong())
+
+    val listedEnd get() = overrunTime(endUtc)
+
+    /** Decided extra time not yet over: until when it still takes the channel after its listed end. */
+    val tailUntil: LocalDateTime?
+        get() = newEnd?.takeIf { decided && !kept && total > 0 && it.isAfter(LocalDateTime.now()) }
 }
 
 @Serializable

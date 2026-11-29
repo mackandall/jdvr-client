@@ -918,6 +918,20 @@ private fun GuideChips(p: Program) {
     if (x.isBuffer(p)) Chip("live TV buffer", Jc.Muted)
     if (x.scanning(p)) Chip("CS · finding commercials" + (x.scanning[p.id.toString().plainId()]?.let { " · ${it}m" } ?: ""), Jc.Amber)
     OverrunChips(p.id.toString().plainId())
+    StillRecordingChip(p)
+}
+
+/** A recording before this programme still running into its extra time: "● still recording SNL until 1:17 AM". */
+@Composable
+internal fun StillRecordingChip(p: Program) {
+    val om = OverrunMarks.latest ?: return
+    val plain = p.id.toString().plainId()
+    val r =
+        om.tails(p.channelId.toString().plainId()).firstOrNull { r ->
+            r.programId != plain && r.listedEnd?.isBefore(p.end) == true && r.tailUntil?.isAfter(p.start) == true
+        } ?: return
+    val until = r.tailUntil ?: return
+    Chip("● still recording ${r.title.ifBlank { "the show before" }} until ${until.time()}" + (if (r.gameTitle.isNotBlank()) " · game ran late" else ""), Jc.Recording)
 }
 
 /** Sports overruns: the game's clock ("LIVE · 4th 2:10"), and a recording's extra time ("+22 min · game ran late"). */
@@ -1247,6 +1261,30 @@ private fun GuideRow(
                         .height(4.dp)
                         .background(Jc.Amber, RoundedCornerShape(2.dp)),
                 )
+            }
+            // A recording still running into extra time (a game before it ran late): a red strip along
+            // the bottom from its listed end to when it stops, over the programmes it still takes.
+            om.tails(channel.id.toString().plainId()).forEach { r ->
+                val from = r.listedEnd ?: return@forEach
+                val until = r.tailUntil ?: return@forEach
+                val a = if (from.isBefore(windowStart)) windowStart else from
+                val b = if (until.isAfter(windowEnd)) windowEnd else until
+                if (!b.isAfter(a)) return@forEach
+                val x = left + perMinute * Duration.between(windowStart, a).toMinutes().toFloat()
+                val w = perMinute * Duration.between(a, b).toMinutes().toFloat()
+                Box(
+                    Modifier
+                        .align(Alignment.BottomStart)
+                        .offset(x = x)
+                        .padding(bottom = 1.dp)
+                        .width(w)
+                        .height(4.dp)
+                        .background(Jc.Recording, RoundedCornerShape(topEnd = 2.dp, bottomEnd = 2.dp)),
+                )
+                // A tick where it stops (not when that's past the window's end).
+                if (!until.isAfter(windowEnd)) {
+                    Box(Modifier.align(Alignment.BottomStart).offset(x = x + w - 2.dp).width(2.dp).height(12.dp).background(Jc.Recording))
+                }
             }
         }
         later.firstOrNull()?.let { next ->
