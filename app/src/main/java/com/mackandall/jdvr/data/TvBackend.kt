@@ -27,6 +27,25 @@ interface TvBackend :
     /** The channel groups to pick from, all channels first; empty where there's no choice. */
     suspend fun channelGroups(): List<String> = emptyList()
 
+    /**
+     * The favourite channels (live TV's favourites bar), with what's on now: Jellyfin's favourite
+     * channels; on NextPVR, which has no favourites of its own, the channel group picked as
+     * favourites (Settings › Live TV). Empty when there are none.
+     */
+    suspend fun favouriteChannels(): List<Channel> = emptyList()
+
+    /**
+     * Whether this app may add and remove favourite channels on the server. NextPVR lets a PIN
+     * sign-in change channel groups only when its config.xml allows it (PinLoginAllowSettings).
+     */
+    suspend fun canChangeFavourites(): Boolean = false
+
+    /** Adds the channel to the favourites, or takes it out. */
+    suspend fun setFavouriteChannel(
+        channelId: UUID,
+        favourite: Boolean,
+    ) {}
+
     suspend fun programs(
         channelIds: List<UUID>,
         from: LocalDateTime,

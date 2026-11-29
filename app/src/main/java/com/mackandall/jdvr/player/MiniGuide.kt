@@ -36,6 +36,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.nativeKeyCode
 import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -180,7 +181,15 @@ fun MiniGuide(
                 .background(Jc.Ink.copy(alpha = 0.86f))
                 .focusRequester(focus)
                 .focusable()
-                .onKeyEvent { e ->
+                // Back in one press (the recent row, then the band): Compose's own Back on the focused
+                // band only cleared focus first. The programme panel beside it handles its own.
+                .onPreviewKeyEvent { e ->
+                    if (e.key.nativeKeyCode != AndroidKeyEvent.KEYCODE_BACK) return@onPreviewKeyEvent false
+                    if (e.type == KeyEventType.KeyUp) {
+                        if (inRecent) inRecent = false else onClose()
+                    }
+                    true
+                }.onKeyEvent { e ->
                     if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
                     if (inRecent) {
                         when (e.key.nativeKeyCode) {
@@ -266,7 +275,8 @@ fun MiniGuide(
                         }
 
                         AndroidKeyEvent.KEYCODE_DPAD_CENTER, AndroidKeyEvent.KEYCODE_ENTER -> {
-                            val p = sel ?: return@onKeyEvent true
+                            // No guide data for the channel: OK still watches it.
+                            val p = sel ?: return@onKeyEvent true.also { channels.getOrNull(row)?.let { onWatch(it.id) } }
                             if (p.start.isBefore(LocalDateTime.now())) onWatch(p.channelId) else detail = p
                         }
 
@@ -317,7 +327,7 @@ fun MiniGuide(
                     note ?: (
                         if (typed.isNotEmpty()) {
                             "Channel $typed…"
-                        } else if (sel != null && sel.start.isBefore(LocalDateTime.now())) {
+                        } else if (sel == null || sel.start.isBefore(LocalDateTime.now())) {
                             "OK watch · ◀ recent · Info options · Back close"
                         } else {
                             "OK options · ⏩⏪ 2 h · Back close"
@@ -407,6 +417,18 @@ fun MiniGuide(
                             }
                         }
                         if (programs[ch.id] == null) Text("…", color = Jc.Muted, fontSize = 13.sp, modifier = Modifier.align(Alignment.CenterStart).padding(start = 8.dp))
+                        if (programs[ch.id]?.isEmpty() == true) {
+                            Text(
+                                "No guide data" + if (i == row) " · OK watches" else "",
+                                color = Jc.Muted,
+                                fontSize = 13.sp,
+                                modifier =
+                                    Modifier
+                                        .align(Alignment.CenterStart)
+                                        .then(if (i == row) Modifier.border(2.dp, Jc.Focus, RoundedCornerShape(7.dp)) else Modifier)
+                                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                            )
+                        }
                     }
                 }
             }
@@ -443,7 +465,7 @@ fun MiniGuide(
                             note = null
                         }
                     },
-                    modifier = Modifier.width(380.dp),
+                    modifier = Modifier.widthIn(min = 380.dp),
                 )
             }
         }

@@ -33,6 +33,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.nativeKeyCode
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.focus.onFocusChanged
@@ -562,7 +563,20 @@ internal fun androidx.compose.foundation.layout.BoxScope.ProgramActionsHost(
             ) { content() }
         }
     } else {
-        Box(Modifier.align(Alignment.CenterEnd).fillMaxHeight().background(Jc.Sheet)) { content() }
+        // Back closes it in one press: Compose's own Back on the focused button only moved focus out
+        // first, leaving the panel up with nothing focused. Its pop-ups (series options, rules, other
+        // airings) are dialogs, their own windows, so their Back never comes this way.
+        Box(
+            Modifier
+                .align(Alignment.CenterEnd)
+                .fillMaxHeight()
+                .background(Jc.Sheet)
+                .onPreviewKeyEvent { e ->
+                    if (e.key.nativeKeyCode != android.view.KeyEvent.KEYCODE_BACK) return@onPreviewKeyEvent false
+                    if (e.type == androidx.compose.ui.input.key.KeyEventType.KeyUp) onDismiss()
+                    true
+                },
+        ) { content() }
     }
 }
 

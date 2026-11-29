@@ -74,6 +74,20 @@ class JellyfinBackend private constructor(
 
     override suspend fun allChannels(): List<Channel> = channelList(favourites = false)
 
+    override suspend fun favouriteChannels(): List<Channel> = channelList(favourites = true)
+
+    // Favourites are the user's own: always theirs to change.
+    override suspend fun canChangeFavourites(): Boolean = true
+
+    override suspend fun setFavouriteChannel(
+        channelId: UUID,
+        favourite: Boolean,
+    ) {
+        io {
+            if (favourite) api.userLibraryApi.markFavoriteItem(channelId, Jdvr.userId) else api.userLibraryApi.unmarkFavoriteItem(channelId, Jdvr.userId)
+        }
+    }
+
     private suspend fun channelList(favourites: Boolean): List<Channel> =
         io {
             val items =

@@ -203,6 +203,39 @@ class NextPvrBackend(
 
     override suspend fun allChannels(): List<Channel> = channelList(emptyMap())
 
+    // NextPVR has no favourite channels: a channel group stands in for them (Settings › Live TV,
+    // "Favourites" unless another is picked). None yet: no favourites.
+    override suspend fun favouriteChannels(): List<Channel> {
+        val group = Jdvr.prefs.favouritesGroup
+        if (group !in channelGroups()) return emptyList()
+        return channelList(mapOf("group_id" to group))
+    }
+
+    // Changing a group's channels (setting.channel.group) needs the Settings permission, which a
+    // PIN sign-in only gets with PinLoginAllowSettings set in NextPVR's config.xml.
+    @Volatile private var settingsAllowed: Pair<String, Boolean>? = null
+
+    override suspend fun canChangeFavourites(): Boolean {
+        val s = session()
+        settingsAllowed?.takeIf { it.first == s }?.let { return it.second }
+        val allowed =
+            runCatching {
+                call("session.permissions").jsonObject["allow_settings"]?.jsonPrimitive?.booleanOrNull == true
+            }.getOrDefault(false)
+        settingsAllowed = s to allowed
+        return allowed
+    }
+
+    override suspend fun setFavouriteChannel(
+        channelId: UUID,
+        favourite: Boolean,
+    ) {
+        val group = Jdvr.prefs.favouritesGroup
+        // The group made on the first favourite (any session may add a group).
+        if (favourite && group !in channelGroups()) call("channel.groups.add", mapOf("group" to group))
+        call("setting.channel.group", mapOf("channel_id" to nextPvrId(channelId), (if (favourite) "add" else "remove") to group))
+    }
+
     private suspend fun channelList(params: Map<String, Any>): List<Channel> {
         val list =
             call("channel.list", params)

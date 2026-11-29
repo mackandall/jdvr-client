@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -76,6 +77,9 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import java.util.UUID
 import android.view.KeyEvent as AndroidKeyEvent
+
+// OK twice (Settings › Live TV): how soon the second press must come. One press waits this long.
+private const val OK_TWICE_MS = 400L
 
 
 /**
@@ -170,6 +174,10 @@ internal fun PlayerScreen(
     if (ui.infoOpen) androidx.activity.compose.BackHandler { ui.infoOpen = false }
     LaunchedEffect(ui.infoOpen) { if (!ui.infoOpen) focus.tryFocus() }
     LaunchedEffect(ui.miniOpen) { if (!ui.miniOpen) focus.tryFocus() }
+    if (ui.favouritesOpen) androidx.activity.compose.BackHandler { ui.favouritesOpen = false }
+    LaunchedEffect(ui.favouritesOpen) { if (!ui.favouritesOpen) focus.tryFocus() }
+    // A channel outside the group picked (a favourite, the last channel): its name for the info bars.
+    LaunchedEffect(channelId) { info.loadChannel(channelId) }
     LaunchedEffect(channelId, info.channel(channelId)?.now?.id) { info.loadNow(channelId) }
 
     // A typed channel number goes after 2 s without another digit.
@@ -218,6 +226,44 @@ internal fun PlayerScreen(
         change(channels[((if (i < 0) 0 else i) + delta).mod(channels.size)].id)
     }
 
+    // Back to the channel watched before this one (OK twice), and again to come back.
+    fun lastChannel() {
+        val prev =
+            Jdvr.session.recentChannels
+                .firstOrNull { it != channelId.toString() }
+                ?.let { runCatching { UUID.fromString(it) }.getOrNull() }
+        if (prev == null) {
+            ui.flash("No other channel watched yet", 2500)
+            return
+        }
+        ui.flash("Last channel" + (info.channel(prev)?.let { " · ${it.number} ${it.name}" } ?: ""), 2500)
+        change(prev)
+    }
+
+    // OK on the picture: the controls; with OK twice (Settings › Live TV) they wait a moment for a
+    // second press, which goes to the last channel instead.
+    var okPending by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+
+    fun okPress() {
+        if (!Jdvr.prefs.okTwiceLast) {
+            ui.actionsOpen = true
+            return
+        }
+        val waiting = okPending
+        if (waiting?.isActive == true) {
+            waiting.cancel()
+            okPending = null
+            lastChannel()
+            return
+        }
+        okPending =
+            scope.launch {
+                delay(OK_TWICE_MS)
+                okPending = null
+                ui.actionsOpen = true
+            }
+    }
+
     Box(
         Modifier
             .fillMaxSize()
@@ -228,6 +274,21 @@ internal fun PlayerScreen(
                 ui.lastKeyAt = System.currentTimeMillis()
                 val code = e.key.nativeKeyCode
                 val isOk = code == AndroidKeyEvent.KEYCODE_DPAD_CENTER || code == AndroidKeyEvent.KEYCODE_ENTER
+                // Back with the controls or the favourites bar up is taken here: Compose's own Back on
+                // their focused button moved focus out to the picture first, leaving the controls up with
+                // nothing focused (and on some builds, left live TV altogether). Info does the same in
+                // ProgramActionsHost.
+                if (code == AndroidKeyEvent.KEYCODE_BACK && (ui.actionsOpen || ui.favouritesOpen) && !ui.infoOpen && !ui.miniOpen && !ui.pictureOpen) {
+                    if (e.type == KeyEventType.KeyUp) {
+                        if (ui.favouritesOpen) ui.favouritesOpen = false else ui.actionsOpen = false
+                    }
+                    return@onPreviewKeyEvent true
+                }
+                // Another key while one OK waits for a second: it was a single press, and the controls stay shut.
+                if (!isOk && e.type == KeyEventType.KeyDown) okPending?.let {
+                    it.cancel()
+                    okPending = null
+                }
                 // Only on the picture itself: no menu, list or question has the remote, no number typed.
                 val canHold =
                     Jdvr.prefs.holdOkSwap && extra != null && stream.showing && !ui.anyPanel && !pictureMenu && !pickPicture &&
@@ -256,7 +317,7 @@ internal fun PlayerScreen(
                             okDownAt = 0L
                             okHeld = false
                             if (!held && big.showing) {
-                                onRemoteKey(code, big, ui, step = ::step, onNumber = { n -> info.channels.firstOrNull { it.number == n }?.let { change(it.id) } })
+                                onRemoteKey(code, big, ui, step = ::step, onNumber = { n -> info.channels.firstOrNull { it.number == n }?.let { change(it.id) } }, onOk = ::okPress)
                             }
                         }
                     }
@@ -267,8 +328,13 @@ internal fun PlayerScreen(
                 if (ui.miniOpen && e.key.nativeKeyCode in setOf(AndroidKeyEvent.KEYCODE_MEDIA_FAST_FORWARD, AndroidKeyEvent.KEYCODE_MEDIA_REWIND)) return@onPreviewKeyEvent false
                 big.onMediaKey(e.key.nativeKeyCode, record = record, stop = stop)
             }.onKeyEvent { e ->
+                // OK held down repeats: with OK twice on, a repeat isn't a second press.
+                val okRepeat =
+                    Jdvr.prefs.okTwiceLast && e.nativeKeyEvent.repeatCount > 0 && !ui.anyPanel &&
+                        e.key.nativeKeyCode.let { it == AndroidKeyEvent.KEYCODE_DPAD_CENTER || it == AndroidKeyEvent.KEYCODE_ENTER }
+                if (okRepeat) return@onKeyEvent true
                 e.type == KeyEventType.KeyDown && big.showing &&
-                    onRemoteKey(e.key.nativeKeyCode, big, ui, step = ::step, onNumber = { n -> info.channels.firstOrNull { it.number == n }?.let { change(it.id) } })
+                    onRemoteKey(e.key.nativeKeyCode, big, ui, step = ::step, onNumber = { n -> info.channels.firstOrNull { it.number == n }?.let { change(it.id) } }, onOk = ::okPress)
             },
     ) {
         // Swapped (picture in picture): the second picture shows big, this channel in the corner.
@@ -278,7 +344,7 @@ internal fun PlayerScreen(
         // Read every second: the info bars come and go with the time.
         val osd = tick.let { big.tuning || System.currentTimeMillis() < ui.osdUntil || ui.actionsOpen || big.pausedAt != null }
         if (big.tuning && big.showing && bigExtra == null) TuningFiller(channel)
-        if (!ui.miniOpen && !ui.infoOpen && osd && big.showing) {
+        if (!ui.miniOpen && !ui.infoOpen && !ui.favouritesOpen && osd && big.showing) {
             channel?.let { TopInfoBox(it, symbols, info.nowDetails, info.nextUp, Modifier.align(Alignment.TopCenter)) }
         }
         if (!ui.miniOpen && (osd || stream.error != null)) {
@@ -359,7 +425,7 @@ internal fun PlayerScreen(
                                 info.loadBuffers(channelId)
                             }
                         },
-                        modifier = Modifier.width(400.dp),
+                        modifier = Modifier.widthIn(min = 400.dp),
                     )
                 }
             } ?: run { ui.infoOpen = false }
@@ -380,6 +446,18 @@ internal fun PlayerScreen(
                     ui.miniOpen = false
                     onPlayRecording(it)
                 },
+            )
+        }
+        if (ui.favouritesOpen) {
+            FavouritesBar(
+                currentChannelId = channelId,
+                channels = info.channels,
+                onWatch = {
+                    ui.favouritesOpen = false
+                    if (it != channelId) change(it)
+                },
+                onClose = { ui.favouritesOpen = false },
+                modifier = Modifier.align(Alignment.TopCenter),
             )
         }
         stream.busy?.let { status ->
@@ -421,13 +499,17 @@ private fun LiveTransport.onMediaKey(
     return true
 }
 
-/** The remote over the bare picture: channels, the mini guide, the controls, rewind and digits. */
+/**
+ * The remote over the bare picture: channels, the mini guide, the controls, rewind and digits.
+ * [onOk] is OK on the playing picture (the controls, or with OK twice set, after a moment).
+ */
 private fun onRemoteKey(
     code: Int,
     stream: LiveTransport,
     ui: LiveOverlays,
     step: (Int) -> Unit,
     onNumber: (String) -> Unit,
+    onOk: () -> Unit = { ui.actionsOpen = true },
 ): Boolean {
     // ▼ from the controls row (nothing below it) or Guide: the mini guide, as the hints say.
     if (ui.actionsOpen && !ui.miniOpen && !ui.infoOpen && code in setOf(AndroidKeyEvent.KEYCODE_DPAD_DOWN, AndroidKeyEvent.KEYCODE_GUIDE)) {
@@ -438,7 +520,16 @@ private fun onRemoteKey(
     // A panel has the remote.
     if (ui.anyPanel) return false
     when (code) {
-        AndroidKeyEvent.KEYCODE_DPAD_UP, AndroidKeyEvent.KEYCODE_CHANNEL_UP -> {
+        // ▲: as Settings › Live TV says (CH+ always changes channel).
+        AndroidKeyEvent.KEYCODE_DPAD_UP -> {
+            when (Jdvr.prefs.liveUp) {
+                com.mackandall.jdvr.data.Prefs.UP_FAVOURITES -> ui.favouritesOpen = true
+                com.mackandall.jdvr.data.Prefs.UP_NOTHING -> ui.showOsd()
+                else -> step(1)
+            }
+        }
+
+        AndroidKeyEvent.KEYCODE_CHANNEL_UP -> {
             step(1)
         }
 
@@ -457,7 +548,7 @@ private fun onRemoteKey(
             } else if (stream.pausedAt != null) {
                 stream.resume()
             } else {
-                ui.actionsOpen = true
+                onOk()
             }
         }
 
@@ -537,6 +628,10 @@ private fun LiveControls(
             Button("Info") {
                 ui.actionsOpen = false
                 ui.infoOpen = true
+            }
+            Button("Favourites") {
+                ui.actionsOpen = false
+                ui.favouritesOpen = true
             }
             TrackButtons(player)
             info.fromStart?.let { rec -> Button("From start") { onFromStart(rec) } }
@@ -813,7 +908,14 @@ private fun InfoBar(
         }
         actions()
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("▲ / CH change channel · ▼ mini guide · 0–9 channel · ← 10 s back · → 30 s ahead · OK controls · Back leave", color = Jc.Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            val up =
+                when (Jdvr.prefs.liveUp) {
+                    com.mackandall.jdvr.data.Prefs.UP_FAVOURITES -> "▲ favourites · CH change channel"
+                    com.mackandall.jdvr.data.Prefs.UP_NOTHING -> "CH change channel"
+                    else -> "▲ / CH change channel"
+                }
+            val ok = if (Jdvr.prefs.okTwiceLast) "OK controls · OK twice last channel" else "OK controls"
+            Text("$up · ▼ mini guide · 0–9 channel · ← 10 s back · → 30 s ahead · $ok · Back leave", color = Jc.Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             // The time: here, as the transport row is full on live TV (audio, From start).
             Text(LocalDateTime.now().format(NowFormat), color = Jc.Text, fontSize = 16.sp, maxLines = 1, softWrap = false, modifier = Modifier.padding(start = 16.dp))
         }

@@ -75,6 +75,42 @@ class Prefs(
     var holdOkSwap by mutableStateOf(p.getBoolean("holdOkSwap", true))
         private set
 
+    /** ▲ over live TV: the next channel ("channel", as before), the favourites bar, or nothing. CH+ always changes channel. */
+    var liveUp by mutableStateOf(p.getString("liveUp", UP_CHANNEL)?.takeIf { it in setOf(UP_CHANNEL, UP_FAVOURITES, UP_NOTHING) } ?: UP_CHANNEL)
+        private set
+
+    fun changeLiveUp(v: String) {
+        liveUp = v
+        p.edit().putString("liveUp", v).apply()
+    }
+
+    /** Live TV: OK pressed twice quickly goes back to the channel watched before (off: OK opens the controls at once). */
+    var okTwiceLast by mutableStateOf(p.getBoolean("okTwiceLast", false))
+        private set
+
+    fun changeOkTwiceLast(v: Boolean) {
+        okTwiceLast = v
+        p.edit().putBoolean("okTwiceLast", v).apply()
+    }
+
+    /** NextPVR: the channel group that holds the favourite channels (NextPVR has no favourites of its own). */
+    var favouritesGroup by mutableStateOf(p.getString("favouritesGroup", FAVOURITES_GROUP)?.ifBlank { null } ?: FAVOURITES_GROUP)
+        private set
+
+    fun changeFavouritesGroup(v: String) {
+        favouritesGroup = v
+        p.edit().putString("favouritesGroup", v).apply()
+    }
+
+    /** The favourites bar with no favourites yet: the recent channels instead ("recent"), or just how to add some ("none"). */
+    var favouritesFallback by mutableStateOf(p.getString("favouritesFallback", RECENT) ?: RECENT)
+        private set
+
+    fun changeFavouritesFallback(v: String) {
+        favouritesFallback = v
+        p.edit().putString("favouritesFallback", v).apply()
+    }
+
     /** Guide and search: a programme's actions "docked" on the right, or "floating" in the middle. */
     var programActions by mutableStateOf(p.getString("programActions", DOCKED) ?: DOCKED)
         private set
@@ -171,6 +207,18 @@ class Prefs(
     fun changeGuideShortNames(v: Boolean) {
         guideShortNames = v
         p.edit().putBoolean("guideShortNames", v).apply()
+    }
+
+    /**
+     * Compact guide rows: one line per programme (its title and marks, no episode line) in a
+     * shorter row, so more channels fit on screen (Channels DVR's guide shows 7).
+     */
+    var guideCompact by mutableStateOf(p.getBoolean("guideCompact", false))
+        private set
+
+    fun changeGuideCompact(v: Boolean) {
+        guideCompact = v
+        p.edit().putBoolean("guideCompact", v).apply()
     }
 
     /** A tab at the end of a guide row counting that channel's recordings past the window. */
@@ -606,6 +654,12 @@ class Prefs(
     }
 
     companion object {
+        const val UP_CHANNEL = "channel"
+        const val UP_FAVOURITES = "favourites"
+        const val UP_NOTHING = "nothing"
+        const val FAVOURITES_GROUP = "Favourites"
+        const val RECENT = "recent"
+        const val NONE = "none"
         const val MV_AUTO = "auto"
         const val MV_TV = "tv"
         const val MV_SERVER = "server"

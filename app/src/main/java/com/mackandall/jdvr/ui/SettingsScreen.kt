@@ -167,6 +167,12 @@ fun SettingsScreen(
             selected = prefs.guideShortNames,
         ) { prefs.changeGuideShortNames(it) }
         Options(
+            label = "Rows",
+            help = "Standard: each programme's title with its episode below. Compact: the title alone in a shorter row, so about half as many channels again fit on screen.",
+            options = listOf(Opt(false, "Standard"), Opt(true, "Compact")),
+            selected = prefs.guideCompact,
+        ) { prefs.changeGuideCompact(it) }
+        Options(
             label = "Recordings later",
             help = "A red tab at the end of a channel's row: how many of its recordings come after the hours shown, and when the next starts.",
             options = listOf(Opt(true, "Show"), Opt(false, "Hide")),
@@ -190,6 +196,7 @@ fun SettingsScreen(
             options = listOf(Opt(0, "Off")) + (2..5).map { Opt(it, "After $it s") },
             selected = prefs.guideArtSeconds,
         ) { prefs.changeGuideArtSeconds(it) }
+        LiveTvSettings()
         Section("Recordings")
         Options(
             label = "Record series",
@@ -445,6 +452,55 @@ fun SettingsScreen(
             color = Jc.Muted,
             fontSize = 15.sp,
         )
+    }
+}
+
+/** Settings › Live TV: what ▲ and OK do over the picture, and the favourites bar. */
+@Composable
+private fun LiveTvSettings() {
+    val prefs = Jdvr.prefs
+    Section("Live TV")
+    Options(
+        label = "▲ over live TV",
+        help = "Next channel: ▲ goes up a channel, as CH+ does. Favourites bar: ▲ opens a row of your favourite channels across the top, with what's on now (also on the Favourites button under OK). Nothing: ▲ only shows the info bar. CH+ and CH− change channel whatever this says.",
+        options = listOf(Opt(Prefs.UP_CHANNEL, "Next channel"), Opt(Prefs.UP_FAVOURITES, "Favourites bar"), Opt(Prefs.UP_NOTHING, "Nothing")),
+        selected = prefs.liveUp,
+    ) { prefs.changeLiveUp(it) }
+    Options(
+        label = "OK twice",
+        help = "Two quick presses of OK go back to the channel watched before; twice again comes back. With this on, one press waits a moment (less than half a second) before the controls open, to be sure it isn't two.",
+        options = listOf(Opt(false, "Off"), Opt(true, "Last channel")),
+        selected = prefs.okTwiceLast,
+    ) { prefs.changeOkTwiceLast(it) }
+    Options(
+        label = "Favourites bar, no favourites yet",
+        help = "Until there are favourite channels, the bar shows the channels watched lately, or only the place to add the channel playing.",
+        options = listOf(Opt(Prefs.RECENT, "Recent channels"), Opt(Prefs.NONE, "Nothing")),
+        selected = if (prefs.favouritesFallback == Prefs.NONE) Prefs.NONE else Prefs.RECENT,
+    ) { prefs.changeFavouritesFallback(it) }
+    if (Jdvr.isNextPvr) {
+        // NextPVR has no favourite channels: a channel group holds them.
+        var groups by remember { mutableStateOf<List<String>>(emptyList()) }
+        var canChange by remember { mutableStateOf<Boolean?>(null) }
+        androidx.compose.runtime.LaunchedEffect(Unit) {
+            groups = com.mackandall.jdvr.data.attempt { Jdvr.backend.channelGroups() } ?: emptyList()
+            canChange = com.mackandall.jdvr.data.attempt { Jdvr.backend.canChangeFavourites() } ?: false
+        }
+        val group = prefs.favouritesGroup
+        // Not "All Channels": every channel isn't a favourite.
+        val choices = (listOf(Prefs.FAVOURITES_GROUP) + groups.filterNot { it.startsWith("All", ignoreCase = true) } + group).distinct()
+        val status =
+            when (canChange) {
+                null -> ""
+                true -> " JDVR can add and take out favourites on this server (the bar's last place, or a channel's schedule in the guide); a group not there yet is made with the first one."
+                false -> " This server lets JDVR read the group but not change it: add channels to it in NextPVR's web page (channel groups). To change favourites from JDVR, stop NextPVR, change <PinLoginAllowSettings>false</PinLoginAllowSettings> to true in its config.xml (under <WebServer>), start it again and sign in to it again here. That lets every PIN sign-in change NextPVR's settings."
+            }
+        Options(
+            label = "Favourites group",
+            help = "NextPVR has no favourite channels of its own: the channels in this channel group are the favourites." + (if (group !in groups) " There's no “$group” group on the server yet." else "") + status,
+            options = choices.map { Opt(it, if (it in groups) it else "$it (not made yet)") },
+            selected = group,
+        ) { prefs.changeFavouritesGroup(it) }
     }
 }
 

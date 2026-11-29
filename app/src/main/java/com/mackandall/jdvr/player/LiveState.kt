@@ -40,6 +40,9 @@ internal class LiveOverlays(
     // The programme's full panel (Info): details plus Record, series, favourites, watched…
     var infoOpen by mutableStateOf(false)
 
+    // The favourites bar across the top (▲, as set in Settings › Live TV, or the Favourites button).
+    var favouritesOpen by mutableStateOf(false)
+
     // The info bars show until then.
     var osdUntil by mutableLongStateOf(System.currentTimeMillis() + 6000)
     var lastKeyAt by mutableLongStateOf(System.currentTimeMillis())
@@ -52,7 +55,7 @@ internal class LiveOverlays(
     // Picture in picture's channel list, menu or a question of its has the remote.
     var pictureOpen by mutableStateOf(false)
 
-    val anyPanel get() = actionsOpen || miniOpen || infoOpen || pictureOpen
+    val anyPanel get() = actionsOpen || miniOpen || infoOpen || pictureOpen || favouritesOpen
 
     fun showOsd(forMs: Long = 5000) {
         osdUntil = System.currentTimeMillis() + forMs
@@ -94,7 +97,15 @@ internal class LiveInfo {
         private set
     private var recordArmedUntil = 0L
 
-    fun channel(id: UUID) = channels.firstOrNull { it.id == id }
+    // Every channel, for one outside the group picked (a favourite, the last channel): asked for once needed.
+    private var allChannels by mutableStateOf<List<Channel>>(emptyList())
+
+    fun channel(id: UUID) = channels.firstOrNull { it.id == id } ?: allChannels.firstOrNull { it.id == id }
+
+    /** Makes sure [channel] knows [id] when it isn't in the group picked. */
+    suspend fun loadChannel(id: UUID) {
+        if (channel(id) == null) attempt { Jdvr.backend.allChannels() }?.let { allChannels = it }
+    }
 
     /** The programme on now really records (not just JellyDVR Live's buffer). */
     fun realRecording(channelId: UUID): Boolean = buffers.currentBuffer()?.kept == true || channel(channelId)?.now?.let { it.timerId != null && it.id.toString().plainId() !in bufferIds } == true
