@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -48,6 +49,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -1005,70 +1007,66 @@ private fun InfoBand(
                 }
             }
         }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(if (small) 4.dp else 6.dp)) {
+        // The programme in the middle: title (and episode), its facts, the description, then chips and what OK does.
+        val minutes = Duration.between(p.start, p.end).toMinutes()
+        Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(if (small) 3.dp else 6.dp)) {
             val episodeTitle = marks.title?.takeIf { it.isNotBlank() }
-            if (small) {
-                // Title and episode on one line; the channel is in the line below, no logo tile.
-                Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(p.name, color = Jc.Title, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                    episodeTitle?.let { Text(it, color = Jc.Text, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(bottom = 2.dp)) }
-                }
-            } else {
-                Text(p.name, color = Jc.Title, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                episodeTitle?.let { Text(it, color = Jc.Text, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(p.name, color = Jc.Title, fontSize = if (small) 20.sp else 26.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                episodeTitle?.let { Text(it, color = Jc.Text, fontSize = if (small) 15.sp else 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(bottom = 2.dp)) }
             }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (!small) channel?.let { ChannelLogoTile(it) }
-                val minutes = Duration.between(p.start, p.end).toMinutes()
-                val first = listOfNotNull(p.seasonEpisode?.replace(":", " "), channel?.let { "${it.number} ${it.name}" }, p.year?.toString(), p.rating).joinToString(" · ")
-                val second =
-                    listOfNotNull(
-                        // On now, the bar under the picture has the times.
-                        if (on) null else listOfNotNull(relativeDay(p.start), "${p.start.time()} – ${p.end.time()}").joinToString(" "),
-                        "$minutes min",
-                        if (on) "${Duration.between(now, p.end).toMinutes().coerceAtLeast(1)} min left" else null,
-                    ).joinToString(" · ")
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    val infoSize = if (small) 13.sp else 15.sp
-                    if (first.isNotEmpty()) Text(first, color = Jc.Muted, fontSize = infoSize, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(second, color = Jc.Muted, fontSize = infoSize, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
+            val facts = listOfNotNull(p.seasonEpisode?.replace(":", " "), p.year?.toString(), p.rating, "$minutes min").joinToString(" · ")
+            Text(facts, color = Jc.Muted, fontSize = if (small) 13.sp else 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(p.overview ?: "", color = Jc.Text.copy(alpha = 0.85f), fontSize = if (small) 13.sp else 16.sp, lineHeight = if (small) 17.sp else 22.sp, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             val storedIn = rememberStoredIn(p.id, p.isMovie)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 GuideChips(p)
                 if (p.isRepeat) Chip("repeat", Jc.Muted)
                 if (p.isMovie) Chip("movie", Jc.Muted)
                 MarkChips(marks)
                 storedIn?.let { Chip("stored in $it", Jc.Focus) }
+                Spacer(Modifier.weight(1f))
+                Text(
+                    hint ?: panelHint(p, store = deviceRights().archive && !p.isMovie),
+                    color = Jc.Muted,
+                    fontSize = if (small) 12.sp else 13.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = 8.dp),
+                )
             }
         }
-        Column(Modifier.weight(0.6f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(p.overview ?: "", color = Jc.Text.copy(alpha = 0.85f), fontSize = if (small) 13.sp else 15.sp, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            Text(hint ?: panelHint(p, store = deviceRights().archive && !p.isMovie), color = Jc.Muted, fontSize = if (small) 12.sp else 13.sp)
-        }
-    }
-}
-
-/** The channel's logo on a tile with its number under it; its name when it has no logo. */
-@Composable
-private fun ChannelLogoTile(c: Channel) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Box(
-            Modifier
-                .width(76.dp)
-                .height(40.dp)
-                .background(Jc.Panel2, RoundedCornerShape(7.dp))
-                .padding(horizontal = 6.dp, vertical = 4.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (c.logoUrl != null) {
-                AsyncImage(model = c.logoUrl, contentDescription = c.name, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
-            } else {
-                Text(c.name, color = Jc.Text, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        // The channel on the right: logo, number, name, and when (or how long is left).
+        Row(Modifier.fillMaxHeight()) {
+            Box(Modifier.width(1.dp).fillMaxHeight().background(Jc.Line))
+            Column(
+                Modifier.width(if (small) 112.dp else 150.dp).fillMaxHeight().padding(start = 16.dp),
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(if (small) 2.dp else 4.dp),
+            ) {
+                channel?.let { c ->
+                    Box(
+                        Modifier
+                            .width(if (small) 64.dp else 84.dp)
+                            .height(if (small) 32.dp else 44.dp)
+                            .background(Jc.Panel2, RoundedCornerShape(7.dp))
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (c.logoUrl != null) {
+                            AsyncImage(model = c.logoUrl, contentDescription = c.name, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+                        } else {
+                            Text(c.name, color = Jc.Text, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    Text(c.number, color = Jc.Text, fontSize = if (small) 17.sp else 22.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    if (!small) Text(c.name, color = Jc.Muted, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End)
+                }
+                val left = Duration.between(now, p.end).toMinutes().coerceAtLeast(1)
+                val whenText = if (on) "$left min left" else listOfNotNull(relativeDay(p.start), p.start.time()).joinToString(" ")
+                Text(whenText, color = Jc.Muted, fontSize = if (small) 12.sp else 14.sp, maxLines = 2, textAlign = TextAlign.End)
             }
         }
-        Text(c.number, color = Jc.Muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -1511,7 +1509,8 @@ private fun ProgramCell(
                         Box(Modifier.size(8.dp).background(Jc.Recording.copy(alpha = if (extras.isBuffer(program)) 0.35f else 1f), CircleShape))
                     }
                 }
-                Text(name, color = titleColor, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                // Compact rows: a size smaller and lighter, so names sit in the shorter cells and more of them fit.
+                Text(name, color = titleColor, fontSize = if (compact) 13.sp else 14.sp, fontWeight = if (compact) FontWeight.Medium else FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 // Compact: the marks after the title, the episode line left to the details.
                 if (compact) CellMarks(marks, ovGame, subColor)
                 if (extras.scanning(program)) Text("CS", color = Jc.OnAmber, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.background(Jc.Amber, RoundedCornerShape(4.dp)).padding(horizontal = 4.dp))
