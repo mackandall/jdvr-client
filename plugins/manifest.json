@@ -333,6 +333,14 @@
     "imageUrl": "https://raw.githubusercontent.com/mackandall/jellyfin-plugin-jellydvr-schedule/main/icon.png",
     "versions": [
       {
+        "version": "1.2.4.0",
+        "changelog": "Sports overruns: a recording that runs into extra time after a late game now stops once the game is over (setting: Stop early once the game is over, on by default), never before its listed end. Better time-left estimates for college overtime. Guide overrun marks now carry the programme title, and stay while the recording is still in extra time (JDVR 0.4.25 shows them as a red strip). Faster: timers are read without Jellyfin's per-timer programme lookups, favourites Find keeps a light copy of the guide, and Upcoming gives each timer's Jellyfin API id so clients cancel without a 404.",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/mackandall/jellyfin-plugin-jellydvr-schedule/releases/download/v1.2.4.0/jellyfin-plugin-jellydvr-schedule_1.2.4.0.zip",
+        "checksum": "06080050fd6ad5d3906685017b5456e2",
+        "timestamp": "2026-11-29T08:56:17.0000000Z"
+      },
+      {
         "version": "1.2.3.0",
         "changelog": "Problems on the TV now carry their key, so JDVR 0.4.22's \"Don't record again\" also works for a failed recording that left no file. A skipped airing that was recorded at another airing no longer stays an open problem.",
         "targetAbi": "12.0.0.0",
