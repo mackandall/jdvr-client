@@ -1000,16 +1000,17 @@ private fun ServerFeaturesList() {
     }
 }
 
-/** The icon strip, On or Off for the current theme: shown under Appearance and under Menu. */
+/** The icon strip, hidden until ◄, always shown, or off, for the current theme: under Appearance and under Menu. */
 @Composable
 private fun IconStripOption() {
     val prefs = Jdvr.prefs
     Options(
         label = "Icon strip down the left",
         help =
-            "The menu's places as icons on every screen, in the menu's order. ◄ from a screen lands on the strip; ◄ again opens the menu " +
-                "with the names. Kept for each theme (this is ${Jc.palette.name}'s): Channels JDVR starts On, the others Off.",
-        options = listOf(Opt(true, "On"), Opt(false, "Off")),
-        selected = prefs.iconStrip,
-    ) { prefs.changeIconStrip(it) }
+            "The menu's places as icons, in the menu's order. Hidden until ◄: ◄ from a screen's left edge brings the strip out over the " +
+                "screen, ◄ again opens the menu with the names, and ► or Back puts it away. Always shown: it stays down the left of every " +
+                "screen. Kept for each theme (this is ${Jc.palette.name}'s): Channels JDVR starts Always shown, the others Off.",
+        options = listOf(Opt(Prefs.STRIP_HIDDEN, "Hidden until ◄"), Opt(Prefs.STRIP_SHOWN, "Always shown"), Opt(Prefs.STRIP_OFF, "Off")),
+        selected = prefs.iconStripMode,
+    ) { prefs.changeIconStripMode(it) }
 }

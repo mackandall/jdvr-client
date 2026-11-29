@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,6 +40,7 @@ import com.mackandall.jdvr.Screen
 import com.mackandall.jdvr.data.Jdvr
 import com.mackandall.jdvr.data.Library
 import java.util.UUID
+import kotlinx.coroutines.delay
 
 /** Width of the icon strip; the screen beside it starts after this. */
 val IconStripWidth = 58.dp
@@ -67,6 +69,9 @@ fun IconStrip(
     onSelect: (Screen) -> Unit,
     onSelectLibrary: (UUID) -> Unit,
     onOpenLibraries: () -> Unit,
+    modifier: Modifier = Modifier,
+    // Brought out by ◄ (Hidden until ◄): focus goes straight onto the current place's icon.
+    focusOnShow: Boolean = false,
 ) {
     val rights = deviceRights()
     val places = menuPlaces(libraries, showRecorded, showTrash, problems, selected, rights, librariesOpen = false)
@@ -83,8 +88,18 @@ fun IconStrip(
     // ◄ from the screen lands on the current place's icon, wherever focus came from.
     val here = remember { FocusRequester() }
     val hasHere = selected == Screen.Settings || places.any { isOn(it) }
+    val first = remember { FocusRequester() }
+    if (focusOnShow) {
+        LaunchedEffect(Unit) {
+            // The icons may not be placed on the first frame: ask until one takes it.
+            repeat(10) {
+                if ((if (hasHere) here else first).tryFocus()) return@LaunchedEffect
+                delay(30)
+            }
+        }
+    }
     Column(
-        Modifier
+        modifier
             .focusProperties { onEnter = { if (hasHere) here.requestFocus() } }
             .focusGroup()
             .width(IconStripWidth)
@@ -101,11 +116,12 @@ fun IconStrip(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            places.forEach { p ->
+            places.forEachIndexed { i, p ->
                 if (p.divider) Box(Modifier.height(5.dp))
                 val on = isOn(p)
                 Box(Modifier.height(row), contentAlignment = Alignment.Center) {
-                    StripIcon(p.icon, p.label, p.key, on, p.count, set, if (on) Modifier.focusRequester(here) else Modifier) {
+                    val req = if (on) Modifier.focusRequester(here) else if (i == 0 && !hasHere) Modifier.focusRequester(first) else Modifier
+                    StripIcon(p.icon, p.label, p.key, on, p.count, set, req) {
                         when {
                             p.kind == PlaceKind.Group -> onOpenLibraries()
                             p.library != null -> onSelectLibrary(p.library.id)
