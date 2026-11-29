@@ -653,7 +653,7 @@ internal fun GuideScreen(
                 @Composable
                 fun band() =
                     // Light: the picture sits behind the details.
-                    Box(Modifier.fillMaxWidth().height(BandHeight).background(guidePanel(0.3f))) {
+                    Box(Modifier.fillMaxWidth().height(if (compact) CompactBandHeight else BandHeight).background(guidePanel(0.3f))) {
                         focused?.let { InfoBand(it, channels?.firstOrNull { c -> c.id == it.channelId }, symbols, hint = if (tileFocused != null) TILE_HINT else liveHint(it, livePicture), live = livePicture, liveChannel = channels?.firstOrNull { c -> c.id == livePicture?.channelId }) }
                             ?: if (channels?.isEmpty() != true) Text("Move through the guide to see a programme here; OK for what you can do with it.", color = Jc.Muted, fontSize = 15.sp, modifier = Modifier.padding(22.dp)) else Unit
                     }
@@ -904,6 +904,10 @@ internal fun OverrunChips(programId: String) {
 private val BandHeight = 200.dp
 private val PictureWidth = 240.dp
 
+// Compact rows (Settings › Guide › Rows): a slimmer band, so about 8 channels fit instead of 6.
+private val CompactBandHeight = 128.dp
+private val CompactPictureWidth = 160.dp
+
 /** Nothing for today (the band's times are today's unless it says), "Tomorrow", else the date. */
 private fun relativeDay(t: LocalDateTime): String? =
     when (
@@ -940,8 +944,9 @@ private fun InfoBand(
         delay(400)
         pictureFor = p.id
     }
-    Row(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(22.dp)) {
-        Column(Modifier.width(PictureWidth), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val small = compact
+    Row(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = if (small) 10.dp else 14.dp), horizontalArrangement = Arrangement.spacedBy(if (small) 18.dp else 22.dp)) {
+        Column(Modifier.width(if (small) CompactPictureWidth else PictureWidth), verticalArrangement = Arrangement.spacedBy(if (small) 6.dp else 8.dp)) {
             // A channel playing on in the guide (Back from live TV): its picture instead of the art.
             if (live != null) {
                 LiveBox(live)
@@ -972,11 +977,20 @@ private fun InfoBand(
                 }
             }
         }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(p.name, color = Jc.Title, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            marks.title?.takeIf { it.isNotBlank() }?.let { Text(it, color = Jc.Text, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(if (small) 4.dp else 6.dp)) {
+            val episodeTitle = marks.title?.takeIf { it.isNotBlank() }
+            if (small) {
+                // Title and episode on one line; the channel is in the line below, no logo tile.
+                Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(p.name, color = Jc.Title, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    episodeTitle?.let { Text(it, color = Jc.Text, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(bottom = 2.dp)) }
+                }
+            } else {
+                Text(p.name, color = Jc.Title, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                episodeTitle?.let { Text(it, color = Jc.Text, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                channel?.let { ChannelLogoTile(it) }
+                if (!small) channel?.let { ChannelLogoTile(it) }
                 val minutes = Duration.between(p.start, p.end).toMinutes()
                 val first = listOfNotNull(p.seasonEpisode?.replace(":", " "), channel?.let { "${it.number} ${it.name}" }, p.year?.toString(), p.rating).joinToString(" · ")
                 val second =
@@ -987,8 +1001,9 @@ private fun InfoBand(
                         if (on) "${Duration.between(now, p.end).toMinutes().coerceAtLeast(1)} min left" else null,
                     ).joinToString(" · ")
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    if (first.isNotEmpty()) Text(first, color = Jc.Muted, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(second, color = Jc.Muted, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val infoSize = if (small) 13.sp else 15.sp
+                    if (first.isNotEmpty()) Text(first, color = Jc.Muted, fontSize = infoSize, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(second, color = Jc.Muted, fontSize = infoSize, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             val storedIn = rememberStoredIn(p.id, p.isMovie)
@@ -1001,8 +1016,8 @@ private fun InfoBand(
             }
         }
         Column(Modifier.weight(0.6f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(p.overview ?: "", color = Jc.Text.copy(alpha = 0.85f), fontSize = 15.sp, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            Text(hint ?: if (Jdvr.isNextPvr) "OK  Watch · record" else ("OK  Watch · record · favourites" + if (deviceRights().archive && !p.isMovie) " · store" else ""), color = Jc.Muted, fontSize = 13.sp)
+            Text(p.overview ?: "", color = Jc.Text.copy(alpha = 0.85f), fontSize = if (small) 13.sp else 15.sp, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text(hint ?: if (Jdvr.isNextPvr) "OK  Watch · record" else ("OK  Watch · record · favourites" + if (deviceRights().archive && !p.isMovie) " · store" else ""), color = Jc.Muted, fontSize = if (small) 12.sp else 13.sp)
         }
     }
 }
@@ -1150,7 +1165,9 @@ private fun GuideRow(
             }
             if (visible.isEmpty()) {
                 Box(Modifier.width(gridWidth).fillMaxHeight().background(Jc.Panel, RoundedCornerShape(8.dp)), contentAlignment = Alignment.CenterStart) {
-                    Text("No guide data", color = Jc.Muted, fontSize = 14.sp, modifier = Modifier.padding(start = 12.dp))
+                    // Nothing at all for this channel yet: still loading (once in, a channel without
+                    // listings has its own "No guide data" entry). Listings that end before these hours: none.
+                    Text(if (programs.isEmpty()) "Loading…" else "No guide data", color = Jc.Muted, fontSize = 14.sp, modifier = Modifier.padding(start = 12.dp))
                 }
                 return@Row
             }

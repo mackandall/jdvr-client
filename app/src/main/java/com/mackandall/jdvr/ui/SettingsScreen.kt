@@ -168,7 +168,7 @@ fun SettingsScreen(
         ) { prefs.changeGuideShortNames(it) }
         Options(
             label = "Rows",
-            help = "Standard: each programme's title with its episode below. Compact: the title alone in a shorter row, so about half as many channels again fit on screen.",
+            help = "Standard: each programme's title with its episode below. Compact: the title alone in a shorter row, and a slimmer details band, so about twice as many channels fit on screen.",
             options = listOf(Opt(false, "Standard"), Opt(true, "Compact")),
             selected = prefs.guideCompact,
         ) { prefs.changeGuideCompact(it) }
