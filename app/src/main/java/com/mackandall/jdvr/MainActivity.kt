@@ -20,6 +20,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -299,11 +300,41 @@ fun AppRoot(
         }
     }
 
+    // The icon strip (Settings › Menu, kept per theme): the menu's places down the left of every
+    // screen; not on a Home that is itself a menu (SageTV, Gemstone) or JDVR Estuary's.
+    val channelsStrip =
+        Jdvr.prefs.iconStrip &&
+            !(screen == Screen.Home && (Jc.Style.menuHome || Jc.Style == com.mackandall.jdvr.ui.UiStyle.Estuary))
+    // Hidden until ◄: ◄ from the screen's left edge brings the strip out over the screen (◄ again
+    // opens the menu); ►, Back, or focus leaving it any other way puts it away.
+    val stripHides = channelsStrip && Jdvr.prefs.iconStripHidden
+    var stripOut by remember { mutableStateOf(false) }
+    var stripHasFocus by remember { mutableStateOf(false) }
+    val stripPlayerUp = playingChannel != null || playingRecording != null || com.mackandall.jdvr.player.Multiview.active
+    if (stripOut && (!stripHides || railOpen || stripPlayerUp)) {
+        stripOut = false
+        stripHasFocus = false
+    }
+    // Brought out but never focused (nothing to land on): don't leave it covering the screen.
+    LaunchedEffect(stripOut) {
+        if (stripOut) {
+            delay(1500)
+            if (!stripHasFocus) stripOut = false
+        }
+    }
     Box(
         Modifier
             .fillMaxSize()
             .screenBackground()
             .onPreviewKeyEvent { e ->
+                // ► from the brought-out strip: back to where the user was, and the strip goes away.
+                if (stripOut && stripHasFocus && e.type == KeyEventType.KeyDown && e.key == Key.DirectionRight) {
+                    val returned = entry.tryFocus() && screenHasFocus
+                    if (!returned) focusManager.moveFocus(FocusDirection.Right)
+                    stripOut = false
+                    stripHasFocus = false
+                    return@onPreviewKeyEvent true
+                }
                 // Right with the rail open: into the screen, and the rail goes away (whether or not
                 // focus was in the rail). From the rail itself, back to where the user was (the
                 // screen's entry): a plain move right lands on whatever is level with the menu item,
@@ -324,6 +355,10 @@ fun AppRoot(
                 ) {
                     val fromStrip = com.mackandall.jdvr.ui.IconStripFocus.key
                     if (!focusManager.moveFocus(FocusDirection.Left)) {
+                        if (stripHides && !stripOut) {
+                            stripOut = true
+                            return@onKeyEvent true
+                        }
                         railFocusKey = fromStrip
                         railLibraries = false
                         railOpen = true
@@ -378,17 +413,22 @@ fun AppRoot(
                 com.mackandall.jdvr.player.LivePictures.closeAll()
             }
         }
+        // Back from the brought-out strip: put it away, focus back where the user was.
+        BackHandler(enabled = stripOut) {
+            entry.tryFocus()
+            stripOut = false
+            stripHasFocus = false
+        }
         // While a player is up, the screen under it is out of reach: a key the player has no use
         // for (Down at the bottom of its controls) made the focus search step into this screen,
         // and the next OK started whatever was selected there (another recording over the live
         // channel). Focus can't enter it, and any key that still reaches it is dropped.
         val playerUp = playingChannel != null || playingRecording != null || multiviewUp
-        // The icon strip (Settings › Menu, kept per theme): the menu's places down the left of every
-        // screen; not on a Home that is itself a menu (SageTV, Gemstone) or JDVR Estuary's.
-        val channelsStrip =
-            Jdvr.prefs.iconStrip &&
-                !(screen == Screen.Home && (Jc.Style.menuHome || Jc.Style == com.mackandall.jdvr.ui.UiStyle.Estuary))
-        if (channelsStrip) {
+        @Composable
+        fun strip(
+            modifier: Modifier,
+            focusOnShow: Boolean,
+        ) {
             com.mackandall.jdvr.ui.IconStrip(
                 selected = screen,
                 libraryId = libraryId,
@@ -406,12 +446,15 @@ fun AppRoot(
                     railLibraries = true
                     railOpen = true
                 },
+                modifier = modifier,
+                focusOnShow = focusOnShow,
             )
         }
+        if (channelsStrip && !stripHides) strip(Modifier, false)
         Box(
             Modifier
                 .fillMaxSize()
-                .padding(start = if (channelsStrip) com.mackandall.jdvr.ui.IconStripWidth else 0.dp)
+                .padding(start = if (channelsStrip && !stripHides) com.mackandall.jdvr.ui.IconStripWidth else 0.dp)
                 .focusProperties { onEnter = { if (playerUp) cancelFocusChange() } }
                 .focusGroup()
                 .onPreviewKeyEvent { playerUp }
@@ -520,6 +563,18 @@ fun AppRoot(
                     }
                 }
             }
+        }
+        // The strip brought out by ◄, over the screen's left edge. Focus leaving it puts it away.
+        if (stripOut) {
+            strip(
+                Modifier
+                    .shadow(16.dp)
+                    .onFocusChanged {
+                        if (stripHasFocus && !it.hasFocus) stripOut = false
+                        stripHasFocus = it.hasFocus
+                    },
+                true,
+            )
         }
         // Quiet problems (Settings › Problems): a short amber mark on the left edge, where the menu
         // opens, while any are open. It takes no focus; ◄ opens the menu with Problems in it.

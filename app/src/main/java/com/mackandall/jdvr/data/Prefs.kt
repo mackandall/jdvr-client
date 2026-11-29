@@ -402,6 +402,27 @@ class Prefs(
         p.edit().putStringSet("stripOn", stripOn).putStringSet("stripOff", stripOff).apply()
     }
 
+    /** Themes (by id) whose strip was set to stay shown, or to hide, by hand; the rest follow [stripByDefault]. */
+    private var stripShown by mutableStateOf(p.getStringSet("stripShown", emptySet())?.toSet() ?: emptySet())
+    private var stripHides by mutableStateOf(p.getStringSet("stripHides", emptySet())?.toSet() ?: emptySet())
+
+    /**
+     * The icon strip hides until ◄ from the screen's left edge brings it out (◄ again opens the
+     * menu). Channels JDVR keeps its strip shown, as Channels DVR does; the other themes hide it.
+     */
+    val iconStripHidden: Boolean get() = iconStrip && (theme in stripHides || (theme !in stripShown && !stripByDefault()))
+
+    /** Settings › Icon strip: [STRIP_HIDDEN], [STRIP_SHOWN] or [STRIP_OFF], for the current theme. */
+    val iconStripMode: String get() = if (!iconStrip) STRIP_OFF else if (iconStripHidden) STRIP_HIDDEN else STRIP_SHOWN
+
+    fun changeIconStripMode(mode: String) {
+        changeIconStrip(mode != STRIP_OFF)
+        if (mode == STRIP_OFF) return
+        stripShown = if (mode == STRIP_SHOWN) stripShown + theme else stripShown - theme
+        stripHides = if (mode == STRIP_HIDDEN) stripHides + theme else stripHides - theme
+        p.edit().putStringSet("stripShown", stripShown).putStringSet("stripHides", stripHides).apply()
+    }
+
     /**
      * How the server's problems reach this TV: [PROBLEMS_POPUP], [PROBLEMS_QUIET] (a count in the
      * menu, a mark on its edge, the Home tile), [PROBLEMS_SILENT] (only on the Problems page), or ""
@@ -631,6 +652,10 @@ class Prefs(
     }
 
     companion object {
+        const val STRIP_HIDDEN = "hidden"
+        const val STRIP_SHOWN = "shown"
+        const val STRIP_OFF = "off"
+
         const val MV_AUTO = "auto"
         const val MV_TV = "tv"
         const val MV_SERVER = "server"
