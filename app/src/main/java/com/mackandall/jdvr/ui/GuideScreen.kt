@@ -1615,7 +1615,8 @@ internal fun estuaryGenreColour(p: Program): Color {
 
 /** What OK opens on [p] when it doesn't watch: the programme panel, and its main choices (Watch only while on). */
 private fun panelHint(p: Program, store: Boolean = false): String =
-    "OK: " + listOfNotNull(if (p.isOn()) "watch" else null, "record", if (p.isOn()) null else "other airings", "favourites", if (store) "store" else null)
+    // NextPVR's panel has no Recording Favourites and no archive ("store").
+    "OK: " + listOfNotNull(if (p.isOn()) "watch" else null, "record", if (p.isOn()) null else "other airings", if (Jdvr.isNextPvr) null else "favourites", if (store && !Jdvr.isNextPvr) "store" else null)
         .joinToString(", ")
 
 /** What OK does on [p] while a channel plays in the guide's picture, or when OK watches (null: the usual hint). */
