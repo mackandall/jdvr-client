@@ -311,6 +311,15 @@ class Prefs(
         p.edit().putBoolean("infoBoxTop", v).apply()
     }
 
+    /** A recorded show's page: the show's seasons in the libraries below its recordings. */
+    var moreSeasons by mutableStateOf(p.getBoolean("moreSeasons", true))
+        private set
+
+    fun changeMoreSeasons(v: Boolean) {
+        moreSeasons = v
+        p.edit().putBoolean("moreSeasons", v).apply()
+    }
+
     /** Up Next: near the end of a show's recording or archive episode, a card naming the next one. */
     var upNext by mutableStateOf(p.getBoolean("upNext", true))
         private set
@@ -424,6 +433,22 @@ class Prefs(
     /** Settings and Sign out as icons beside JDVR at the top of the menu, or as the last entries. */
     var menuIcons by mutableStateOf(p.getBoolean("menuIcons", true))
         private set
+
+    /** Themes (by id) whose icon strip was turned on, or off, by hand; the rest follow [stripByDefault]. */
+    private var stripOn by mutableStateOf(p.getStringSet("stripOn", emptySet())?.toSet() ?: emptySet())
+    private var stripOff by mutableStateOf(p.getStringSet("stripOff", emptySet())?.toSet() ?: emptySet())
+
+    /** Channels JDVR starts with its icon strip; every other theme without. */
+    private fun stripByDefault() = com.mackandall.jdvr.ui.Jc.Style == com.mackandall.jdvr.ui.UiStyle.Channels
+
+    /** The menu's places as an icon strip down the left of the screens, for the current theme. */
+    val iconStrip: Boolean get() = theme in stripOn || (theme !in stripOff && stripByDefault())
+
+    fun changeIconStrip(v: Boolean) {
+        stripOn = if (v) stripOn + theme else stripOn - theme
+        stripOff = if (v) stripOff - theme else stripOff + theme
+        p.edit().putStringSet("stripOn", stripOn).putStringSet("stripOff", stripOff).apply()
+    }
 
     /**
      * How the server's problems reach this TV: [PROBLEMS_POPUP], [PROBLEMS_QUIET] (a count in the

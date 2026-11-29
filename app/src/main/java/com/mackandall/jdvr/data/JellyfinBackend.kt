@@ -212,16 +212,38 @@ class JellyfinBackend private constructor(
 
     override suspend fun cancelRecording(timerId: String): Unit =
         io {
-            val apiId =
-                runCatching {
+            val t0 = System.currentTimeMillis()
+            // The guide's timer id is the server's own: cancel it at once. Only an id the server doesn't
+            // know (a plugin's external id) is looked up in the whole timer list, which is slow on a
+            // busy server.
+            var direct = runCatching { api.liveTvApi.cancelTimer(timerId) }
+            // A raw (timers.json) id, as JellyDVR Schedule's Upcoming lists them: Jellyfin's API id is
+            // derived from it, so work it out rather than fetch every timer.
+            if (direct.isFailure) {
+                val internal = internalTimerId(timerId)
+                if (internal != timerId) runCatching { api.liveTvApi.cancelTimer(internal) }.let { if (it.isSuccess) direct = it }
+            }
+            if (direct.isFailure) {
+                val apiId =
                     api.liveTvApi
                         .getTimers()
                         .content.items
-                        .firstOrNull { it.id == timerId || it.externalId == timerId }
-                        ?.id
-                }.getOrNull() ?: timerId
-            api.liveTvApi.cancelTimer(apiId)
+                        .firstOrNull { it.externalId == timerId }
+                        ?.id ?: throw direct.exceptionOrNull()!!
+                api.liveTvApi.cancelTimer(apiId)
+            }
+            android.util.Log.i("JDVR", "cancelRecording in ${System.currentTimeMillis() - t0} ms")
         }
+
+    /**
+     * Jellyfin's API id for a timer from its raw id (LiveTvDtoService.GetInternalTimerId): MD5 of
+     * "Emby" + id + "4", lower-cased, as UTF-16LE, printed as a .NET Guid (first three groups byte-swapped).
+     */
+    private fun internalTimerId(externalId: String): String {
+        val h = java.security.MessageDigest.getInstance("MD5").digest(("Emby" + externalId + "4").lowercase().toByteArray(Charsets.UTF_16LE))
+        val order = intArrayOf(3, 2, 1, 0, 5, 4, 7, 6, 8, 9, 10, 11, 12, 13, 14, 15)
+        return order.joinToString("") { "%02x".format(h[it]) }
+    }
 
     override suspend fun cancelSeries(seriesTimerId: String): Unit =
         io {
@@ -646,9 +668,10 @@ class JellyfinBackend private constructor(
     override suspend fun seasons(seriesId: UUID): List<LibItem> =
         io {
             api.tvShowsApi
-                .getSeasons(seriesId = seriesId, userId = Jdvr.userId, enableUserData = true)
+                .getSeasons(seriesId = seriesId, userId = Jdvr.userId, fields = listOf(ItemFields.CHILD_COUNT), enableUserData = true)
                 .content.items
-                .map { toLibItem(it) }
+                // A season's number is its own index (toLibItem reads an episode's parent's).
+                .map { toLibItem(it).copy(season = it.indexNumber, episode = null, childCount = it.childCount) }
         }
 
     override suspend fun episodes(

@@ -241,19 +241,28 @@ internal fun GuideScreen(
         val from = block
         val to = block.plusHours(fetchHours)
         try {
-            val fetched = Jdvr.backend.programs(list.map { it.id }, from, to).groupBy { it.channelId }
-            // Keep what was loaded outside this block (moving back shows it at once); drop what has ended.
+            // The first screenful of channels first, then the rest: decoding a whole block (~600
+            // programmes, ~670 KB) takes an onn stick ~3.5 s; the server answers in ~40 ms.
             val keepAfter = floorToHalfHour(LocalDateTime.now()).minusHours(1)
-            // A channel with nothing in this block (an IPTV channel without listings) gets a "No guide
-            // data" entry across it, to land on and watch.
-            programs =
-                (programs.keys + fetched.keys + list.map { it.id }).associateWith { id ->
-                    val got = fetched[id].orEmpty().filter { it.end.isAfter(from) && it.start.isBefore(to) }
-                    (got.ifEmpty { listOf(Program.noGuide(id, from, to)) } + programs[id].orEmpty().filter { !it.end.isAfter(from) || !it.start.isBefore(to) })
-                        .filter { it.end.isAfter(keepAfter) }
-                        .distinctBy { it.id }
-                        .sortedBy { it.start }
-                }
+            val batches = if (list.size > FIRST_BATCH) listOf(list.take(FIRST_BATCH), list.drop(FIRST_BATCH)) else listOf(list)
+            for (batch in batches) {
+                val fetched = Jdvr.backend.programs(batch.map { it.id }, from, to).groupBy { it.channelId }
+                val asked = batch.map { it.id }.toSet()
+                // Keep what was loaded outside this block (moving back shows it at once); drop what has ended.
+                // A channel asked with nothing in this block (an IPTV channel without listings) gets a
+                // "No guide data" entry across it, to land on and watch.
+                programs =
+                    (programs.keys + fetched.keys + asked).associateWith { id ->
+                        val old = programs[id].orEmpty()
+                        val got = fetched[id].orEmpty()
+                        val fresh = if (id in asked && got.none { it.end.isAfter(from) && it.start.isBefore(to) }) got + Program.noGuide(id, from, to) else got
+                        (fresh + if (id in asked) old.filter { !it.end.isAfter(from) || !it.start.isBefore(to) } else old)
+                            .filter { it.end.isAfter(keepAfter) }
+                            .distinctBy { it.id }
+                            .sortedBy { it.start }
+                    }
+            }
+            focused?.let { f -> programs[f.channelId]?.firstOrNull { it.id == f.id }?.let { focused = it } }
             loaded =
                 loaded?.takeIf { (f, t) -> !from.isAfter(t) && !to.isBefore(f) }?.let { (f, t) -> minOf(f, from) to maxOf(t, to) }
                     ?: (from to to)
@@ -304,6 +313,8 @@ internal fun GuideScreen(
 
     // "Other airings" of a programme, opened from its panel (which closes as the dialog takes focus).
     var airingsFor by remember { mutableStateOf<Program?>(null) }
+    // The panel Other airings was opened from: closing them opens it again.
+    var panelBehindAirings by remember { mutableStateOf<Program?>(null) }
 
     // Focus gone from the actions panel (◄ to the menu, or back into the grid): it closes. After a
     // moment, so a button the panel swaps for another (Record → Cancel recording) doesn't close it.
@@ -351,7 +362,10 @@ internal fun GuideScreen(
             },
             onChanged = { reload++ },
             onClose = { closePanel() },
-            onOtherAirings = { airingsFor = it },
+            onOtherAirings = {
+                panelBehindAirings = p
+                airingsFor = it
+            },
             // The channel schedule has no details band: its menu shows the picture and every tag,
             // and the show's next airings on the channel.
             rich = scheduleFor != null,
@@ -367,12 +381,19 @@ internal fun GuideScreen(
                 } else {
                     null
                 },
+            onProgramChanged = { np ->
+                programs = programs + (np.channelId to programs[np.channelId].orEmpty().map { if (it.id == np.id) np else it })
+                if (focused?.id == np.id) focused = np
+            },
             // An action that worked: close the panel, say what happened, refresh the guide.
             onActed = { msg ->
                 guideNote = msg
                 closePanel()
                 guideScope.launch {
                     delay(1500) // the server schedules in the background
+                    reload++
+                    // A favourite's airings are scheduled after it's saved: look again once they're in.
+                    delay(4500)
                     reload++
                 }
             },
@@ -775,6 +796,7 @@ internal fun GuideScreen(
                                                 GuideRow(
                                                     channel = ch,
                                                     programs = programs[ch.id].orEmpty(),
+                                                    loading = loaded == null,
                                                     windowStart = windowStart,
                                                     perMinute = perMinute,
                                                     gridWidth = gridWidth,
@@ -850,6 +872,12 @@ internal fun GuideScreen(
                     },
                     onDismiss = {
                         airingsFor = null
+                        // Back to the panel it was opened from (its programme may have changed there).
+                        panelBehindAirings?.let { from ->
+                            panelBehindAirings = null
+                            selected = programs[from.channelId]?.firstOrNull { it.id == from.id } ?: from
+                            return@AiringsDialog
+                        }
                         // Back to the programme it was opened from.
                         guideScope.launch {
                             repeat(10) {
@@ -1017,7 +1045,7 @@ private fun InfoBand(
         }
         Column(Modifier.weight(0.6f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(p.overview ?: "", color = Jc.Text.copy(alpha = 0.85f), fontSize = if (small) 13.sp else 15.sp, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            Text(hint ?: if (Jdvr.isNextPvr) "OK  Watch · record" else ("OK  Watch · record · favourites" + if (deviceRights().archive && !p.isMovie) " · store" else ""), color = Jc.Muted, fontSize = if (small) 12.sp else 13.sp)
+            Text(hint ?: panelHint(p, store = deviceRights().archive && !p.isMovie), color = Jc.Muted, fontSize = if (small) 12.sp else 13.sp)
         }
     }
 }
@@ -1075,7 +1103,7 @@ private fun InfoPanel(
         p.overview?.let { Text(it, color = Jc.Muted, fontSize = 15.sp, maxLines = 10, overflow = TextOverflow.Ellipsis) }
         androidx.compose.foundation.layout
             .Spacer(Modifier.weight(1f))
-        Text(hint ?: "OK: watch, record, favourites", color = Jc.Muted, fontSize = 13.sp)
+        Text(hint ?: panelHint(p), color = Jc.Muted, fontSize = 13.sp)
     }
 }
 
@@ -1125,6 +1153,8 @@ private fun NowLine(
 private fun GuideRow(
     channel: Channel,
     programs: List<Program>,
+    // Nothing loaded yet: an empty row is still coming, not missing.
+    loading: Boolean,
     windowStart: LocalDateTime,
     perMinute: Dp,
     gridWidth: Dp,
@@ -1165,9 +1195,7 @@ private fun GuideRow(
             }
             if (visible.isEmpty()) {
                 Box(Modifier.width(gridWidth).fillMaxHeight().background(Jc.Panel, RoundedCornerShape(8.dp)), contentAlignment = Alignment.CenterStart) {
-                    // Nothing at all for this channel yet: still loading (once in, a channel without
-                    // listings has its own "No guide data" entry). Listings that end before these hours: none.
-                    Text(if (programs.isEmpty()) "Loading…" else "No guide data", color = Jc.Muted, fontSize = 14.sp, modifier = Modifier.padding(start = 12.dp))
+                    Text(if (loading) "Loading…" else "No guide data", color = Jc.Muted, fontSize = 14.sp, modifier = Modifier.padding(start = 12.dp))
                 }
                 return@Row
             }
@@ -1239,6 +1267,9 @@ private fun GuideRow(
         }
     }
 }
+
+/** Channels whose programmes the guide asks for first (about a screenful). */
+private const val FIRST_BATCH = 12
 
 private const val TILE_HINT = "OK  This channel's schedule"
 
@@ -1581,6 +1612,11 @@ internal fun estuaryGenreColour(p: Program): Color {
         else -> EstuaryOther
     }
 }
+
+/** What OK opens on [p] when it doesn't watch: the programme panel, and its main choices (Watch only while on). */
+private fun panelHint(p: Program, store: Boolean = false): String =
+    "OK: " + listOfNotNull(if (p.isOn()) "watch" else null, "record", if (p.isOn()) null else "other airings", "favourites", if (store) "store" else null)
+        .joinToString(", ")
 
 /** What OK does on [p] while a channel plays in the guide's picture, or when OK watches (null: the usual hint). */
 private fun liveHint(
