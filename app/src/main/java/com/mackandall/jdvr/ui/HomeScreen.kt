@@ -1,7 +1,11 @@
 package com.mackandall.jdvr.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -21,6 +25,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,13 +58,13 @@ import com.mackandall.jdvr.data.RecordingCard
 import com.mackandall.jdvr.data.attempt
 import com.mackandall.jdvr.data.plainId
 import com.mackandall.jdvr.data.toUuid
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.util.UUID
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** Home's panels: see-through over the weather sky, solid otherwise. */
 private val LocalSeeThrough = androidx.compose.runtime.compositionLocalOf { false }
@@ -76,6 +81,7 @@ private fun localOf(iso: String?): LocalDateTime? = iso?.let { runCatching { Loc
  * Home: back to the last channel (live, from the start, or the guide), what's recording now, new
  * recordings, and tonight's schedule. Refreshed every minute while it's open.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun HomeScreen(
     entry: FocusRequester,
@@ -300,7 +306,14 @@ fun HomeScreen(
                             .collect { if (it > 0) page.animateScrollTo(0) }
                     }
                 }
+                // At the top, a tile already in view doesn't scroll the page (the TV's pivot moved it up, and the
+                // effect above back down, at every move between buttons).
+                val tvScroll = LocalBringIntoViewSpec.current
+                val pageScroll = remember(tvScroll, page) { StillAtTop(page, tvScroll) }
+                CompositionLocalProvider(LocalBringIntoViewSpec provides pageScroll) {
                 Column(Modifier.fillMaxSize().verticalScroll(page)) {
+                    // The tiles' own lists and the library rows scroll as ever.
+                    CompositionLocalProvider(LocalBringIntoViewSpec provides tvScroll) {
                     Column(
                         Modifier
                             .fillMaxWidth()
@@ -433,10 +446,25 @@ fun HomeScreen(
                     } else if (returnPoster != null) {
                         LaunchedEffect(Unit) { onReturned() }
                     }
+                    }
+                }
                 }
             }
         }
     }
+}
+
+/** Home's page: still while it's at the top and the focused item is in view, else [other]. */
+@OptIn(ExperimentalFoundationApi::class)
+private class StillAtTop(
+    private val page: ScrollState,
+    private val other: BringIntoViewSpec,
+) : BringIntoViewSpec {
+    override fun calculateScrollDistance(
+        offset: Float,
+        size: Float,
+        containerSize: Float,
+    ): Float = if (page.value == 0 && offset >= 0 && offset + size <= containerSize) 0f else other.calculateScrollDistance(offset, size, containerSize)
 }
 
 // With the server they came from (another server's rows aren't shown after switching).

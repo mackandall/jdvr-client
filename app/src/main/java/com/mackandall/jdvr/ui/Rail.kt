@@ -213,13 +213,13 @@ fun Rail(
     val growth = menuIconGrowth(prefs.menuIconSize)
     val focusedAt =
         when (focusedKey) {
-            "gear", "user", "power" -> entries.size
+            "gear", "server", "user", "power" -> entries.size
             else -> entries.indexOfFirst { it.key == focusedKey }
         }
 
     fun iconScale(i: Int): Float = if (focusedAt < 0) 1f else menuIconScale(prefs.menuIconMotion, growth, kotlin.math.abs(i - focusedAt))
     val itemWidth = if (iconSet != null) 216.dp else 192.dp
-    LaunchedEffect(focusedKey, open) { onKeepsRight(focusedKey == "gear" || focusedKey == "user" || (focusedKey == "libraries" && !open)) }
+    LaunchedEffect(focusedKey, open) { onKeepsRight(focusedKey == "gear" || focusedKey == "server" || focusedKey == "user" || (focusedKey == "libraries" && !open)) }
     DisposableEffect(Unit) { onDispose { onKeepsRight(false) } }
 
     var hadFocus by remember { mutableStateOf(false) }
