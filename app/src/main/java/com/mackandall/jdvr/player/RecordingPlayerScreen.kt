@@ -435,12 +435,13 @@ fun RecordingPlayerScreen(
                 true
             },
     ) {
+        val awake = rememberKeepAwake(player)
         AndroidView(factory = { ctx ->
             PlayerView(ctx).apply {
                 useController = false
                 this.player = player
             }
-        }, modifier = Modifier.fillMaxSize())
+        }, update = { it.keepScreenOn = awake }, modifier = Modifier.fillMaxSize())
 
         val osd = !infoOpen && (System.currentTimeMillis() < osdUntil || !player.isPlaying || controlsOpen)
         // The top box takes the top of the screen: the skip prompt and notes go just below it.
