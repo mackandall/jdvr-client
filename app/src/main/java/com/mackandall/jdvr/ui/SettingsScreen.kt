@@ -385,6 +385,12 @@ fun SettingsScreen(
         }
         Section("Live TV")
         Options(
+            label = "OK while watching",
+            help = "What OK does over live TV. Pauses: one press pauses, another resumes, and holding OK opens the controls (with Full or Slim with buttons they open when you pause). With a second picture open and Hold OK swapping them, OK opens the controls.",
+            options = listOf(Opt(false, "Opens the controls"), Opt(true, "Pauses")),
+            selected = prefs.okPauses,
+        ) { prefs.changeOkPauses(it) }
+        Options(
             label = "Pause and seek display",
             help = "What shows when you pause, rewind or skip ahead in live TV. Full: the whole info bar. Slim: one strip, so more of the picture shows; OK while it plays opens the full controls. Slim with buttons: OK opens the strip with the controls in one row, and pausing there keeps it small (for remotes without a Pause key).",
             options = listOf(Opt(Prefs.PAUSE_FULL, "Full"), Opt(Prefs.PAUSE_SLIM, "Slim"), Opt(Prefs.PAUSE_BUTTONS, "Slim with buttons")),

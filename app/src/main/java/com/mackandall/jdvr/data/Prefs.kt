@@ -266,6 +266,15 @@ class Prefs(
         p.edit().putString("pauseDisplay", v).apply()
     }
 
+    /** OK on live TV pauses at once; holding it opens the controls. Off: OK opens the controls, as before. */
+    var okPauses by mutableStateOf(p.getBoolean("okPauses", false))
+        private set
+
+    fun changeOkPauses(v: Boolean) {
+        okPauses = v
+        p.edit().putBoolean("okPauses", v).apply()
+    }
+
     /** The box at the top while a recording, an archive item or live TV plays (with the info bar). */
     var infoBoxTop by mutableStateOf(p.getBoolean("infoBoxTop", true))
         private set

@@ -220,6 +220,19 @@ internal fun PlayerScreen(
         change(channels[((if (i < 0) 0 else i) + delta).mod(channels.size)].id)
     }
 
+    // Holding OK swaps the two pictures (picture in picture), so it can't open the controls.
+    fun holdSwaps() = Jdvr.prefs.holdOkSwap && extra != null
+
+    fun okAct() {
+        if (!Jdvr.prefs.okPauses || holdSwaps() || big.tuning || stream.error != null) {
+            ui.actionsOpen = true
+            return
+        }
+        // Pauses at once; slim shows only its strip, the others open the controls too.
+        if (Jdvr.prefs.pauseDisplay != com.mackandall.jdvr.data.Prefs.PAUSE_SLIM) ui.actionsOpen = true
+        big.pause()
+    }
+
     Box(
         Modifier
             .fillMaxSize()
@@ -231,9 +244,9 @@ internal fun PlayerScreen(
                 val code = e.key.nativeKeyCode
                 val isOk = code == AndroidKeyEvent.KEYCODE_DPAD_CENTER || code == AndroidKeyEvent.KEYCODE_ENTER
                 // Only on the picture itself: no menu, list or question has the remote, no number typed.
-                val canHold =
-                    Jdvr.prefs.holdOkSwap && extra != null && stream.showing && !ui.anyPanel && !pictureMenu && !pickPicture &&
-                        ui.typed.isEmpty() && extra.state != PictureState.RECORDING_STOPPED && LivePictures.giveWay == null
+                val onPicture = stream.showing && !ui.anyPanel && !pictureMenu && !pickPicture && ui.typed.isEmpty() && LivePictures.giveWay == null
+                val canSwap = onPicture && Jdvr.prefs.holdOkSwap && extra != null && extra.state != PictureState.RECORDING_STOPPED
+                val canHold = canSwap || (onPicture && Jdvr.prefs.okPauses && !holdSwaps())
                 if (isOk && (canHold || okDownAt != 0L)) {
                     val now = System.currentTimeMillis()
                     when {
@@ -247,8 +260,12 @@ internal fun PlayerScreen(
                             // long-press time (400 ms on the Shield and onn); a tap never repeats.
                             if (!okHeld && okDownAt != 0L) {
                                 okHeld = true
-                                LivePictures.swap()
-                                ui.flash(if (LivePictures.swapped) "Swapped · hold OK to swap back" else "Swapped back", 2500)
+                                if (holdSwaps()) {
+                                    LivePictures.swap()
+                                    ui.flash(if (LivePictures.swapped) "Swapped · hold OK to swap back" else "Swapped back", 2500)
+                                } else {
+                                    ui.actionsOpen = true
+                                }
                             }
                         }
 
@@ -258,7 +275,7 @@ internal fun PlayerScreen(
                             okDownAt = 0L
                             okHeld = false
                             if (!held && big.showing) {
-                                onRemoteKey(code, big, ui, step = ::step, onNumber = { n -> info.channels.firstOrNull { it.number == n }?.let { change(it.id) } })
+                                onRemoteKey(code, big, ui, step = ::step, onNumber = { n -> info.channels.firstOrNull { it.number == n }?.let { change(it.id) } }, onOk = ::okAct)
                             }
                         }
                     }
@@ -270,7 +287,7 @@ internal fun PlayerScreen(
                 big.onMediaKey(e.key.nativeKeyCode, record = record, stop = stop)
             }.onKeyEvent { e ->
                 e.type == KeyEventType.KeyDown && big.showing &&
-                    onRemoteKey(e.key.nativeKeyCode, big, ui, step = ::step, onNumber = { n -> info.channels.firstOrNull { it.number == n }?.let { change(it.id) } })
+                    onRemoteKey(e.key.nativeKeyCode, big, ui, step = ::step, onNumber = { n -> info.channels.firstOrNull { it.number == n }?.let { change(it.id) } }, onOk = ::okAct)
             },
     ) {
         // Swapped (picture in picture): the second picture shows big, this channel in the corner.
@@ -448,6 +465,7 @@ private fun onRemoteKey(
     ui: LiveOverlays,
     step: (Int) -> Unit,
     onNumber: (String) -> Unit,
+    onOk: () -> Unit,
 ): Boolean {
     // ▼ from the controls row (nothing below it) or Guide: the mini guide, as the hints say.
     if (ui.actionsOpen && !ui.miniOpen && !ui.infoOpen && code in setOf(AndroidKeyEvent.KEYCODE_DPAD_DOWN, AndroidKeyEvent.KEYCODE_GUIDE)) {
@@ -477,7 +495,7 @@ private fun onRemoteKey(
             } else if (stream.pausedAt != null) {
                 stream.resume()
             } else {
-                ui.actionsOpen = true
+                onOk()
             }
         }
 
@@ -548,7 +566,15 @@ private fun LiveControls(
             previous = TransportAction(TransportIcon.Previous) { stream.backToTuneIn() },
             rewind = TransportAction(TransportIcon.Rewind) { stream.rewind() },
             stop = TransportAction(TransportIcon.Stop) { onStop() },
-            playPause = TransportAction(if (paused == null) TransportIcon.Pause else TransportIcon.Play) { stream.playPause() },
+            playPause =
+                TransportAction(if (paused == null) TransportIcon.Pause else TransportIcon.Play) {
+                    // Slim: pausing from the controls leaves the strip, not the full bar (OK then resumes).
+                    if (paused == null && Jdvr.prefs.pauseDisplay == com.mackandall.jdvr.data.Prefs.PAUSE_SLIM) {
+                        ui.showTransport(forMs = 3000)
+                        ui.actionsOpen = false
+                    }
+                    stream.playPause()
+                },
             forward = TransportAction(TransportIcon.Forward, rewound) { stream.forward() },
             // Next = back to live.
             next = TransportAction(TransportIcon.Next, rewound) { stream.toLive() },
@@ -833,7 +859,7 @@ private fun SlimBar(
             return@Column
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text((if (pausedAt != null) "OK resume" else "OK controls") + " · ← 10 s back · → 30 s ahead", color = Jc.Muted, fontSize = 13.sp, maxLines = 1, modifier = Modifier.weight(1f))
+            Text((if (pausedAt != null) "OK resume" else if (Jdvr.prefs.okPauses) "OK pause" else "OK controls") + (if (Jdvr.prefs.okPauses) " · hold OK controls" else "") + " · ← 10 s back · → 30 s ahead", color = Jc.Muted, fontSize = 13.sp, maxLines = 1, modifier = Modifier.weight(1f))
             Text(LocalDateTime.now().time(), color = Jc.Text, fontSize = 14.sp, maxLines = 1, softWrap = false)
         }
     }
@@ -909,7 +935,8 @@ private fun InfoBar(
         }
         actions()
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("▲ / CH change channel · ▼ mini guide · 0–9 channel · ← 10 s back · → 30 s ahead · OK controls · Back leave", color = Jc.Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            val ok = if (Jdvr.prefs.okPauses) "OK pause · hold OK controls" else "OK controls"
+            Text("▲ / CH change channel · ▼ mini guide · 0–9 channel · ← 10 s back · → 30 s ahead · $ok · Back leave", color = Jc.Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             // The time: here, as the transport row is full on live TV (audio, From start).
             Text(LocalDateTime.now().format(NowFormat), color = Jc.Text, fontSize = 16.sp, maxLines = 1, softWrap = false, modifier = Modifier.padding(start = 16.dp))
         }
