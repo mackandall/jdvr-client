@@ -53,8 +53,23 @@ internal class LiveOverlays(
 
     val anyPanel get() = actionsOpen || miniOpen || infoOpen || pictureOpen
 
+    // The info bars are up for pause, rewind or a skip (the slim strip's, Settings › Live TV), and what it did.
+    var osdTransport by mutableStateOf(false)
+        private set
+    var seekNote by mutableStateOf<String?>(null)
+        private set
+
     fun showOsd(forMs: Long = 5000) {
+        osdTransport = false
+        seekNote = null
         osdUntil = System.currentTimeMillis() + forMs
+    }
+
+    /** The info bars for pause, resume, rewind or a skip; [did] says which jump ("◀◀ 10 s"). */
+    fun showTransport(did: String? = null) {
+        osdTransport = true
+        seekNote = did
+        osdUntil = System.currentTimeMillis() + 5000
     }
 
     /** A message over the picture for a few seconds. */

@@ -155,7 +155,7 @@ internal fun PlayerScreen(
             delay(50)
             playFocus.tryFocus()
         } else {
-            ui.showOsd(3000)
+            if (big.pausedAt != null) ui.showTransport() else ui.showOsd(3000)
             focus.tryFocus()
         }
     }
@@ -277,8 +277,13 @@ internal fun PlayerScreen(
         val channel = info.channel(channelId)
         // Read every second: the info bars come and go with the time.
         val osd = tick.let { big.tuning || System.currentTimeMillis() < ui.osdUntil || ui.actionsOpen || big.pausedAt != null }
+        // Slim (Settings › Live TV): pause, rewind and skips show a strip instead of the bars. Anything else
+        // that brings them up (tuning, OK, ▲) shows them in full.
+        val osdTimed = System.currentTimeMillis() < ui.osdUntil
+        val slim = Jdvr.prefs.slimPause && !ui.actionsOpen && !big.tuning && stream.error == null && (if (osdTimed) ui.osdTransport else big.pausedAt != null)
+        val topBox = Jdvr.prefs.infoBoxTop && !slim
         if (big.tuning && big.showing && bigExtra == null) TuningFiller(channel)
-        if (!ui.miniOpen && !ui.infoOpen && osd && big.showing) {
+        if (!ui.miniOpen && !ui.infoOpen && osd && big.showing && topBox) {
             channel?.let { TopInfoBox(it, symbols, info.nowDetails, info.nextUp, Modifier.align(Alignment.TopCenter)) }
         }
         if (!ui.miniOpen && (osd || stream.error != null)) {
@@ -293,6 +298,8 @@ internal fun PlayerScreen(
                 playFocus,
                 Modifier.align(Alignment.BottomCenter),
                 tick = tick,
+                slim = slim,
+                did = ui.seekNote.takeIf { osdTimed },
                 onRecord = record,
                 onStop = stop,
                 onFromStart = fromStart,
@@ -313,7 +320,7 @@ internal fun PlayerScreen(
         LiveMessages(stream, ui, onExit)
         // Picture in picture: the small picture, its menu and the channel list to pick it from.
         if (extra != null) {
-            PictureInPicture(picture, extra, swapped, info.channel(stream.channelId), barUp = !ui.miniOpen && !ui.infoOpen && osd && big.showing, onFailed = { msg ->
+            PictureInPicture(picture, extra, swapped, info.channel(stream.channelId), barUp = !ui.miniOpen && !ui.infoOpen && osd && big.showing, slim = slim, boxUp = topBox, onFailed = { msg ->
                 LivePictures.closeExtra()
                 ui.flash(msg, 5000)
             })
@@ -499,6 +506,9 @@ private fun LiveControls(
     modifier: Modifier,
     // The screen's 1-second tick: how far behind live (and the clock) count on while it shows.
     tick: Int,
+    // The strip instead of the bar, and the jump just made, if any.
+    slim: Boolean,
+    did: String?,
     onRecord: () -> Unit,
     onStop: () -> Unit,
     onFromStart: (UUID) -> Unit,
@@ -517,6 +527,10 @@ private fun LiveControls(
             0L
         }
     val recording = info.realRecording(stream.channelId)
+    if (slim) {
+        SlimBar(channel, symbols, modifier, behind, recording, LocalDateTime.now().minusNanos(offset * 1_000_000), stream.bufferFrom(offset), paused, did)
+        return
+    }
     InfoBar(channel, symbols, modifier, behindMs = behind, recording = recording, formats = formats, watchingAt = LocalDateTime.now().minusNanos(offset * 1_000_000), bufferFrom = stream.bufferFrom(offset), pausedAt = paused) {
         if (!ui.actionsOpen) return@InfoBar
         val rewound = stream.onHls
@@ -742,6 +756,66 @@ private fun TopInfoBox(
     }
 }
 
+/**
+ * Pause, rewind and skips with "Pause and seek display" slim: one strip along the bottom, so most of
+ * the picture stays in view. What happened, what's on, how far behind live, and the timeline.
+ */
+@Composable
+private fun SlimBar(
+    channel: Channel?,
+    symbols: MarkSymbols?,
+    modifier: Modifier,
+    behindMs: Long,
+    recording: Boolean,
+    watchingAt: LocalDateTime,
+    bufferFrom: LocalDateTime?,
+    pausedAt: java.time.Instant?,
+    did: String?,
+) {
+    val now = channel?.now
+    val sub = listOfNotNull(now?.seasonEpisode, Marks.parse(now?.rawEpisodeTitle, symbols).title).joinToString(" · ")
+    Column(
+        modifier.fillMaxWidth().background(Jc.Ink.copy(alpha = 0.9f)).padding(horizontal = 36.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            (did ?: pausedAt?.let { "❚❚  Paused at " + LocalDateTime.ofInstant(it, ZoneId.systemDefault()).time() })?.let {
+                Text(
+                    it,
+                    color = if (did != null) Jc.Focus else Jc.Text,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.background(Jc.Panel2, RoundedCornerShape(6.dp)).padding(horizontal = 10.dp, vertical = 3.dp),
+                )
+            }
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(channel?.number ?: "", color = Jc.Muted, fontSize = 14.sp, maxLines = 1, softWrap = false)
+                Text(now?.name ?: channel?.name ?: "", color = Jc.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                if (sub.isNotEmpty()) Text(sub, color = Jc.Text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            }
+            if (recording) Text("● Recording", color = Jc.Recording, fontSize = 14.sp, maxLines = 1, softWrap = false)
+            if (behindMs > 0) {
+                Text("−" + clock(behindMs) + " behind live", color = Jc.Amber, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+            } else {
+                Text("● LIVE", color = Jc.Recording, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+            }
+        }
+        if (now != null) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(now.start.time(), color = Jc.Muted, fontSize = 13.sp, maxLines = 1, softWrap = false)
+                LiveTimeline(now.start, now.end, watchingAt, bufferFrom, behindMs, Modifier.weight(1f), tags = false)
+                Text(now.end.time(), color = Jc.Muted, fontSize = 13.sp, maxLines = 1, softWrap = false)
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text((if (pausedAt != null) "OK resume" else "OK controls") + " · ← 10 s back · → 30 s ahead", color = Jc.Muted, fontSize = 13.sp, maxLines = 1, modifier = Modifier.weight(1f))
+            Text(LocalDateTime.now().time(), color = Jc.Text, fontSize = 14.sp, maxLines = 1, softWrap = false)
+        }
+    }
+}
+
 @Composable
 private fun InfoBar(
     channel: Channel?,
@@ -774,9 +848,8 @@ private fun InfoBar(
                 Text(now?.name ?: "", color = Jc.Text, fontSize = 26.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 MarkChips(marks)
                 if (behindMs > 0) {
-                    val sec = behindMs / 1000
                     Text(
-                        "−" + (if (sec >= 3600) "%d:%02d:%02d".format(sec / 3600, sec / 60 % 60, sec % 60) else "%d:%02d".format(sec / 60, sec % 60)) + " behind live",
+                        "−" + clock(behindMs) + " behind live",
                         color = Jc.Amber,
                         fontSize = 16.sp,
                         maxLines = 1,
@@ -835,6 +908,8 @@ private fun LiveTimeline(
     // How far behind live, when far enough to say so (the HLS copy always runs a few seconds behind); else 0.
     behindMs: Long,
     modifier: Modifier,
+    // The LIVE tag above and the bracket below; without them (the slim strip) only the bar's own height.
+    tags: Boolean = true,
 ) {
     val total =
         Duration
@@ -855,9 +930,9 @@ private fun LiveTimeline(
     val aired = Jc.Muted.copy(alpha = 0.45f)
     // The bar's middle, with room for the LIVE tag above and the bracket and time below.
     val mid = 30.dp
-    androidx.compose.foundation.layout.BoxWithConstraints(modifier.height(if (behind) 62.dp else 22.dp)) {
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier.height(if (behind && tags) 62.dp else 22.dp)) {
         val w = maxWidth
-        val barMid = if (behind) mid else 11.dp
+        val barMid = if (behind && tags) mid else 11.dp
         androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
             val h = 6.dp.toPx()
             val y = barMid.toPx() - h / 2
@@ -931,11 +1006,12 @@ private fun LiveTimeline(
                     .Size(2.dp.toPx(), 18.dp.toPx()),
             )
             // The bracket from you to live, under the bar.
+            val bracket = if (tags) amber else Color.Transparent
             val by = barMid.toPx() + 12.dp.toPx()
             val bh = 6.dp.toPx()
             val sw = 1.dp.toPx()
             drawLine(
-                amber,
+                bracket,
                 androidx.compose.ui.geometry
                     .Offset(a, by),
                 androidx.compose.ui.geometry
@@ -943,7 +1019,7 @@ private fun LiveTimeline(
                 sw,
             )
             drawLine(
-                amber,
+                bracket,
                 androidx.compose.ui.geometry
                     .Offset(a, by + bh),
                 androidx.compose.ui.geometry
@@ -951,7 +1027,7 @@ private fun LiveTimeline(
                 sw,
             )
             drawLine(
-                amber,
+                bracket,
                 androidx.compose.ui.geometry
                     .Offset(b, by),
                 androidx.compose.ui.geometry
@@ -994,7 +1070,7 @@ private fun LiveTimeline(
                         .Stroke(2.dp.toPx()),
             )
         }
-        if (behind) {
+        if (behind && tags) {
             // LIVE over the live edge, and how far behind under the middle of the bracket.
             Box(Modifier.offset(x = w * live - 40.dp, y = 0.dp).width(80.dp), contentAlignment = Alignment.Center) {
                 Text("● LIVE", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.background(red, RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 1.dp))

@@ -341,7 +341,7 @@ fun SettingsScreen(
         ) { prefs.changeSubtitles(it) }
         Options(
             label = "Info box at the top",
-            help = "While a recording, show or movie plays: what it is, when it was recorded and aired, and what's next, at the top whenever the info bar shows. The player's Info button opens the full details either way.",
+            help = "While live TV, a recording, a show or a movie plays: what it is, when it aired, and what's next, at the top whenever the info bar shows. The player's Info button opens the full details either way.",
             options = listOf(Opt(true, "On"), Opt(false, "Off")),
             selected = prefs.infoBoxTop,
         ) { prefs.changeInfoBoxTop(it) }
@@ -383,6 +383,13 @@ fun SettingsScreen(
                 selected = prefs.stillWatchingAfter,
             ) { prefs.changeStillWatchingAfter(it) }
         }
+        Section("Live TV")
+        Options(
+            label = "Pause and seek display",
+            help = "What shows when you pause, rewind or skip ahead in live TV. Full: the whole info bar. Slim: one strip, so more of the picture shows. OK while it plays opens the same controls either way.",
+            options = listOf(Opt(false, "Full"), Opt(true, "Slim")),
+            selected = prefs.slimPause,
+        ) { prefs.changeSlimPause(it) }
         Section("Picture in picture")
         Options(
             label = "Corner",

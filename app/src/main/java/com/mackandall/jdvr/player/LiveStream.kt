@@ -302,7 +302,7 @@ internal class LiveStream(
             slot > 0 -> ui.flash("Rewind isn't available on this picture: it has no buffer of its own on this server. Pause works.", 4000)
             else -> ui.flash("Rewind isn't available on this channel.")
         }
-        ui.showOsd()
+        ui.showTransport("◀◀ 10 s".takeIf { onHls })
     }
 
     // Back to live: the direct stream again (truly live, not the HLS copy's few seconds behind).
@@ -319,14 +319,15 @@ internal class LiveStream(
             player.play()
         }
         pausedAt = null
-        ui.showOsd()
+        ui.showTransport()
     }
 
     override fun forward() {
         if (!onHls) return
         // No further than live: within 30 s of it, back to the live stream itself.
-        if (behindLiveMs() <= 30_000) toLive() else player.seekTo(player.currentPosition + 30_000)
-        ui.showOsd()
+        if (behindLiveMs() <= 30_000) return toLive()
+        player.seekTo(player.currentPosition + 30_000)
+        ui.showTransport("30 s ▶▶")
     }
 
     // Back to where you tuned in: the start of the HLS copy.
@@ -336,7 +337,7 @@ internal class LiveStream(
         } else if (canHls) {
             switchToHls(0, play = pausedAt == null)
         }
-        ui.showOsd()
+        ui.showTransport("Start")
     }
 
     // Pause freezes the direct stream at once; once the HLS copy has caught up to that frame (it
@@ -344,6 +345,7 @@ internal class LiveStream(
     override fun pause() {
         if (pausedAt != null) return
         pausedAt = Instant.now()
+        ui.showTransport()
         player.pause()
         if (!onHls && canHls) {
             val at = player.currentPosition
@@ -361,6 +363,6 @@ internal class LiveStream(
         pausedAt = null
         swapJob?.cancel()
         player.play()
-        ui.showOsd()
+        ui.showTransport()
     }
 }

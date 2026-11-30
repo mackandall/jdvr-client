@@ -254,7 +254,16 @@ class Prefs(
         p.edit().putString("theme", v).apply()
     }
 
-    /** The box at the top of a recording or archive item while it plays (with the info bar). */
+    /** Live TV: pause, rewind and skips show one slim strip instead of the whole info bar. */
+    var slimPause by mutableStateOf(p.getBoolean("slimPause", false))
+        private set
+
+    fun changeSlimPause(v: Boolean) {
+        slimPause = v
+        p.edit().putBoolean("slimPause", v).apply()
+    }
+
+    /** The box at the top while a recording, an archive item or live TV plays (with the info bar). */
     var infoBoxTop by mutableStateOf(p.getBoolean("infoBoxTop", true))
         private set
 
