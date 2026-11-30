@@ -156,8 +156,8 @@ internal fun PicturePicker(
 @Composable
 private fun BoxScope.cornerModifier(
     barUp: Boolean,
-    slim: Boolean = false,
-    boxUp: Boolean = true,
+    barHeight: androidx.compose.ui.unit.Dp,
+    boxUp: Boolean,
 ): Modifier {
     val align =
         when (Jdvr.prefs.pipCorner) {
@@ -174,7 +174,7 @@ private fun BoxScope.cornerModifier(
         }
     // Clear of the info bars while they show: above the bottom one (with its buttons), below the top card.
     val top = align == Alignment.TopEnd || align == Alignment.TopStart
-    val clear by androidx.compose.animation.core.animateDpAsState(if (!barUp || (top && !boxUp)) 30.dp else if (top) 136.dp else if (slim) 122.dp else 222.dp, label = "pip")
+    val clear by androidx.compose.animation.core.animateDpAsState(if (!barUp || (top && !boxUp)) 30.dp else if (top) 136.dp else barHeight, label = "pip")
     return Modifier.align(align).padding(start = 28.dp, end = 28.dp, top = if (top) clear else 30.dp, bottom = if (top) 30.dp else clear).width(width)
 }
 
@@ -193,14 +193,14 @@ internal fun BoxScope.PictureInPicture(
     mainChannel: Channel?,
     // The info bars show: the picture moves clear of them.
     barUp: Boolean,
-    slim: Boolean,
+    barHeight: androidx.compose.ui.unit.Dp,
     boxUp: Boolean,
     onFailed: (String) -> Unit,
 ) {
     LaunchedEffect(extra.state) {
         if (extra.state == PictureState.FAILED) onFailed(extra.message ?: "The picture couldn't play.")
     }
-    Column(cornerModifier(barUp, slim, boxUp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(cornerModifier(barUp, barHeight, boxUp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (!onTop) Prompts(extra)
         Box(
             Modifier

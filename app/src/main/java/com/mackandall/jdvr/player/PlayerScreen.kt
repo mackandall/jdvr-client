@@ -155,11 +155,13 @@ internal fun PlayerScreen(
     LaunchedEffect(channelId, ui.actionsOpen) { info.loadRecording(channelId) }
     LaunchedEffect(ui.actionsOpen) {
         if (ui.actionsOpen) {
+            // Not the last jump made before they opened.
+            ui.showOsd()
             ui.osdUntil = Long.MAX_VALUE
             delay(50)
             playFocus.tryFocus()
         } else {
-            if (big.pausedAt != null) ui.showTransport() else ui.showOsd(3000)
+            if (big.pausedAt != null || Jdvr.prefs.pauseDisplay == com.mackandall.jdvr.data.Prefs.PAUSE_BUTTONS) ui.showTransport(forMs = 3000) else ui.showOsd(3000)
             focus.tryFocus()
         }
     }
@@ -346,7 +348,18 @@ internal fun PlayerScreen(
         // Slim (Settings › Live TV): pause, rewind and skips show a strip instead of the bars. Anything else
         // that brings them up (tuning, OK, ▲) shows them in full.
         val osdTimed = System.currentTimeMillis() < ui.osdUntil
-        val slim = Jdvr.prefs.slimPause && !ui.actionsOpen && !big.tuning && stream.error == null && (if (osdTimed) ui.osdTransport else big.pausedAt != null)
+        val display = Jdvr.prefs.pauseDisplay
+        val slim =
+            when {
+                display == com.mackandall.jdvr.data.Prefs.PAUSE_FULL -> false
+
+                // Whatever else happens while they're up: the row would be a new one, without the focus.
+                ui.actionsOpen -> display == com.mackandall.jdvr.data.Prefs.PAUSE_BUTTONS
+
+                big.tuning || stream.error != null -> false
+
+                else -> if (osdTimed) ui.osdTransport else big.pausedAt != null
+            }
         val topBox = Jdvr.prefs.infoBoxTop && !slim
         if (big.tuning && big.showing && bigExtra == null) TuningFiller(channel)
         if (!ui.miniOpen && !ui.infoOpen && !ui.favouritesOpen && osd && big.showing && topBox) {
@@ -386,7 +399,7 @@ internal fun PlayerScreen(
         LiveMessages(stream, ui, onExit)
         // Picture in picture: the small picture, its menu and the channel list to pick it from.
         if (extra != null) {
-            PictureInPicture(picture, extra, swapped, info.channel(stream.channelId), barUp = !ui.miniOpen && !ui.infoOpen && osd && big.showing, slim = slim, boxUp = topBox, onFailed = { msg ->
+            PictureInPicture(picture, extra, swapped, info.channel(stream.channelId), barUp = !ui.miniOpen && !ui.infoOpen && osd && big.showing, barHeight = if (!slim) 222.dp else if (ui.actionsOpen) 164.dp else 122.dp, boxUp = topBox, onFailed = { msg ->
                 LivePictures.closeExtra()
                 ui.flash(msg, 5000)
             })
@@ -618,12 +631,9 @@ private fun LiveControls(
             0L
         }
     val recording = info.realRecording(stream.channelId)
-    if (slim) {
-        SlimBar(channel, symbols, modifier, behind, recording, LocalDateTime.now().minusNanos(offset * 1_000_000), stream.bufferFrom(offset), paused, did)
-        return
-    }
-    InfoBar(channel, symbols, modifier, behindMs = behind, recording = recording, formats = formats, watchingAt = LocalDateTime.now().minusNanos(offset * 1_000_000), bufferFrom = stream.bufferFrom(offset), pausedAt = paused) {
-        if (!ui.actionsOpen) return@InfoBar
+    // The transport row and the buttons after it (OK).
+    val buttons: @Composable () -> Unit = buttons@{
+        if (!ui.actionsOpen) return@buttons
         val rewound = stream.onHls
         TransportBar(
             previous = TransportAction(TransportIcon.Previous) { stream.backToTuneIn() },
@@ -651,6 +661,11 @@ private fun LiveControls(
             info.fromStart?.let { rec -> Button("From start") { onFromStart(rec) } }
         }
     }
+    if (slim) {
+        SlimBar(channel, symbols, modifier, behind, recording, LocalDateTime.now().minusNanos(offset * 1_000_000), stream.bufferFrom(offset), paused, did, ui.actionsOpen, buttons)
+        return
+    }
+    InfoBar(channel, symbols, modifier, behindMs = behind, recording = recording, formats = formats, watchingAt = LocalDateTime.now().minusNanos(offset * 1_000_000), bufferFrom = stream.bufferFrom(offset), pausedAt = paused) { buttons() }
 }
 
 /** Messages over the picture: paused (behind the mini guide), notes, typed digits, and errors. */
@@ -866,6 +881,9 @@ private fun SlimBar(
     bufferFrom: LocalDateTime?,
     pausedAt: java.time.Instant?,
     did: String?,
+    // The controls are up ("Slim with buttons"): they take the hints' place.
+    open: Boolean,
+    buttons: @Composable () -> Unit,
 ) {
     val now = channel?.now
     val sub = listOfNotNull(now?.seasonEpisode, Marks.parse(now?.rawEpisodeTitle, symbols).title).joinToString(" · ")
@@ -896,6 +914,7 @@ private fun SlimBar(
             } else {
                 Text("● LIVE", color = Jc.Recording, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
             }
+            if (open) Text(LocalDateTime.now().time(), color = Jc.Text, fontSize = 14.sp, maxLines = 1, softWrap = false)
         }
         if (now != null) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -903,6 +922,10 @@ private fun SlimBar(
                 LiveTimeline(now.start, now.end, watchingAt, bufferFrom, behindMs, Modifier.weight(1f), tags = false)
                 Text(now.end.time(), color = Jc.Muted, fontSize = 13.sp, maxLines = 1, softWrap = false)
             }
+        }
+        if (open) {
+            buttons()
+            return@Column
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text((if (pausedAt != null) "OK resume" else "OK controls") + " · ← 10 s back · → 30 s ahead", color = Jc.Muted, fontSize = 13.sp, maxLines = 1, modifier = Modifier.weight(1f))

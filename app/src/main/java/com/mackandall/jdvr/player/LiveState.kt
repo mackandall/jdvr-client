@@ -70,10 +70,13 @@ internal class LiveOverlays(
     }
 
     /** The info bars for pause, resume, rewind or a skip; [did] says which jump ("◀◀ 10 s"). */
-    fun showTransport(did: String? = null) {
+    fun showTransport(
+        did: String? = null,
+        forMs: Long = 5000,
+    ) {
         osdTransport = true
         seekNote = did
-        osdUntil = System.currentTimeMillis() + 5000
+        osdUntil = System.currentTimeMillis() + forMs
     }
 
     /** A message over the picture for a few seconds. */

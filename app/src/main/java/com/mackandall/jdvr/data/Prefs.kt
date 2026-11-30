@@ -321,13 +321,16 @@ class Prefs(
         p.edit().putString("theme", v).apply()
     }
 
-    /** Live TV: pause, rewind and skips show one slim strip instead of the whole info bar. */
-    var slimPause by mutableStateOf(p.getBoolean("slimPause", false))
+    /**
+     * Live TV's pause, rewind and skips: the "full" info bar, one "slim" strip, or "buttons": the strip,
+     * and under OK the strip with the controls in one row. Before there were three it was on/off "slimPause".
+     */
+    var pauseDisplay by mutableStateOf(p.getString("pauseDisplay", null)?.takeIf { it in PAUSE_DISPLAYS } ?: if (p.getBoolean("slimPause", false)) PAUSE_SLIM else PAUSE_FULL)
         private set
 
-    fun changeSlimPause(v: Boolean) {
-        slimPause = v
-        p.edit().putBoolean("slimPause", v).apply()
+    fun changePauseDisplay(v: String) {
+        pauseDisplay = v
+        p.edit().putString("pauseDisplay", v).apply()
     }
 
     /** The box at the top while a recording, an archive item or live TV plays (with the info bar). */
@@ -728,6 +731,11 @@ class Prefs(
     }
 
     companion object {
+        const val PAUSE_FULL = "full"
+        const val PAUSE_SLIM = "slim"
+        const val PAUSE_BUTTONS = "buttons"
+        private val PAUSE_DISPLAYS = setOf(PAUSE_FULL, PAUSE_SLIM, PAUSE_BUTTONS)
+
         const val UP_CHANNEL = "channel"
         const val UP_FAVOURITES = "favourites"
         const val UP_NOTHING = "nothing"
