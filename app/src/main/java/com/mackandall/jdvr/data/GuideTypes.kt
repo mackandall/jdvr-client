@@ -57,7 +57,7 @@ data class Program(
             rawEpisodeTitle = null,
             start = from,
             end = to,
-            overview = "This channel has no listings. OK watches it.",
+            overview = "No listings here for this channel. OK watches it.",
             isMovie = false,
             isSeries = false,
             isRepeat = false,
@@ -67,6 +67,35 @@ data class Program(
             seriesTimerId = null,
             noGuide = true,
         )
+
+        /**
+         * One channel's [programs] with every stretch of [from]–[to] they leave empty filled by a
+         * [noGuide] entry: listings that stop early, start late or have a hole leave nothing to land
+         * on there either. Gaps of a few minutes (a listing's rounding) stay as they are.
+         */
+        fun fillGaps(
+            programs: List<Program>,
+            channelId: UUID,
+            from: LocalDateTime,
+            to: LocalDateTime,
+        ): List<Program> {
+            val sorted = programs.sortedBy { it.start }
+            val gaps = mutableListOf<Program>()
+            var at = from
+
+            fun gapUntil(end: LocalDateTime) {
+                if (java.time.Duration.between(at, end).toMinutes() >= MIN_GAP_MINUTES) gaps += noGuide(channelId, at, end)
+            }
+            for (p in sorted) {
+                if (!p.end.isAfter(from) || !p.start.isBefore(to)) continue
+                if (p.start.isAfter(at)) gapUntil(p.start)
+                if (p.end.isAfter(at)) at = p.end
+            }
+            if (at.isBefore(to)) gapUntil(to)
+            return (sorted + gaps).sortedBy { it.start }
+        }
+
+        private const val MIN_GAP_MINUTES = 5L
     }
 }
 

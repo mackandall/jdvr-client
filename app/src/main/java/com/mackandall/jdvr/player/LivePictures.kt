@@ -445,6 +445,7 @@ internal class ExtraPicture(
             override fun pause() {
                 if (recPausedAt != null) return
                 recPausedAt = java.time.Instant.now()
+                ui.showTransport()
                 player.pause()
             }
 
@@ -452,18 +453,19 @@ internal class ExtraPicture(
                 if (recPausedAt == null) return
                 recPausedAt = null
                 player.play()
-                ui.showOsd()
+                ui.showTransport()
             }
 
             override fun rewind() {
                 player.seekTo((player.currentPosition - 10_000).coerceAtLeast(0))
-                ui.showOsd()
+                ui.showTransport("◀◀ 10 s")
             }
 
             override fun forward() {
                 val to = recordingForward(edge(), player.currentPosition)
-                if (to == null) toLive() else seekWithin(to)
-                ui.showOsd()
+                if (to == null) return toLive()
+                seekWithin(to)
+                ui.showTransport("30 s ▶▶")
             }
 
             override fun toLive() {
@@ -471,12 +473,12 @@ internal class ExtraPicture(
                 recPausedAt = null
                 player.playWhenReady = true
                 reopen(rec.itemId, null)
-                ui.showOsd()
+                ui.showTransport()
             }
 
             override fun backToTuneIn() {
                 player.seekTo(0)
-                ui.showOsd()
+                ui.showTransport("Start")
             }
         }
 

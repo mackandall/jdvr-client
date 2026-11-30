@@ -102,6 +102,15 @@ class Prefs(
         p.edit().putString("favouritesGroup", v).apply()
     }
 
+    /** The favourites bar shows the recent channels (▲ in the bar changes it). */
+    var favouritesBarRecent by mutableStateOf(p.getBoolean("favouritesBarRecent", false))
+        private set
+
+    fun changeFavouritesBarRecent(v: Boolean) {
+        favouritesBarRecent = v
+        p.edit().putBoolean("favouritesBarRecent", v).apply()
+    }
+
     /** The favourites bar with no favourites yet: the recent channels instead ("recent"), or just how to add some ("none"). */
     var favouritesFallback by mutableStateOf(p.getString("favouritesFallback", RECENT) ?: RECENT)
         private set
@@ -210,15 +219,25 @@ class Prefs(
     }
 
     /**
-     * Compact guide rows: one line per programme (its title and marks, no episode line) in a
-     * shorter row, so more channels fit on screen (Channels DVR's guide shows 7).
+     * Guide rows: "standard" (about 4 channels on screen, the band above or below the guide), "medium"
+     * (about 6: shorter rows, still with the episode line) or "compact" (about 8: one line per
+     * programme, its title and marks). Before there were three it was the on/off "guideCompact".
      */
-    var guideCompact by mutableStateOf(p.getBoolean("guideCompact", false))
+    var guideRows by mutableStateOf(p.getString("guideRows", null)?.takeIf { it in GUIDE_ROWS } ?: if (p.getBoolean("guideCompact", false)) ROWS_COMPACT else ROWS_STANDARD)
         private set
 
-    fun changeGuideCompact(v: Boolean) {
-        guideCompact = v
-        p.edit().putBoolean("guideCompact", v).apply()
+    fun changeGuideRows(v: String) {
+        guideRows = v
+        p.edit().putString("guideRows", v).apply()
+    }
+
+    /** The guide's channel column: "both" the number and the logo, the "number" alone, or the "logo" alone. */
+    var guideChannels by mutableStateOf(p.getString("guideChannels", CH_BOTH)?.takeIf { it in GUIDE_CHANNELS } ?: CH_BOTH)
+        private set
+
+    fun changeGuideChannels(v: String) {
+        guideChannels = v
+        p.edit().putString("guideChannels", v).apply()
     }
 
     /** A tab at the end of a guide row counting that channel's recordings past the window. */
@@ -302,7 +321,16 @@ class Prefs(
         p.edit().putString("theme", v).apply()
     }
 
-    /** The box at the top of a recording or archive item while it plays (with the info bar). */
+    /** Live TV: pause, rewind and skips show one slim strip instead of the whole info bar. */
+    var slimPause by mutableStateOf(p.getBoolean("slimPause", false))
+        private set
+
+    fun changeSlimPause(v: Boolean) {
+        slimPause = v
+        p.edit().putBoolean("slimPause", v).apply()
+    }
+
+    /** The box at the top while a recording, an archive item or live TV plays (with the info bar). */
     var infoBoxTop by mutableStateOf(p.getBoolean("infoBoxTop", true))
         private set
 
@@ -706,6 +734,14 @@ class Prefs(
         const val FAVOURITES_GROUP = "Favourites"
         const val RECENT = "recent"
         const val NONE = "none"
+        const val ROWS_STANDARD = "standard"
+        const val ROWS_MEDIUM = "medium"
+        const val ROWS_COMPACT = "compact"
+        val GUIDE_ROWS = listOf(ROWS_STANDARD, ROWS_MEDIUM, ROWS_COMPACT)
+        const val CH_BOTH = "both"
+        const val CH_NUMBER = "number"
+        const val CH_LOGO = "logo"
+        val GUIDE_CHANNELS = listOf(CH_BOTH, CH_NUMBER, CH_LOGO)
         const val STRIP_HIDDEN = "hidden"
         const val STRIP_SHOWN = "shown"
         const val STRIP_OFF = "off"

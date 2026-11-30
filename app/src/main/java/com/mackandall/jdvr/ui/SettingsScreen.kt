@@ -170,10 +170,16 @@ fun SettingsScreen(
         ) { prefs.changeGuideShortNames(it) }
         Options(
             label = "Rows",
-            help = "Standard: each programme's title with its episode below. Compact: the title alone in a shorter row, and a slimmer details band, so about twice as many channels fit on screen.",
-            options = listOf(Opt(false, "Standard"), Opt(true, "Compact")),
-            selected = prefs.guideCompact,
-        ) { prefs.changeGuideCompact(it) }
+            help = "How many channels fit on screen. Standard: about 4, each programme's title with its episode below. Medium: about 6, the same in shorter rows with a slimmer details band. Compact: about 8, the title alone. More of each when the details are beside the guide.",
+            options = listOf(Opt(Prefs.ROWS_STANDARD, "Standard"), Opt(Prefs.ROWS_MEDIUM, "Medium"), Opt(Prefs.ROWS_COMPACT, "Compact")),
+            selected = prefs.guideRows,
+        ) { prefs.changeGuideRows(it) }
+        Options(
+            label = "Channel column",
+            help = "What stands for each channel at the left of the guide. Number or logo alone makes the column narrower, with more room for programmes. A channel without a logo shows its name.",
+            options = listOf(Opt(Prefs.CH_BOTH, "Number and logo"), Opt(Prefs.CH_NUMBER, "Number"), Opt(Prefs.CH_LOGO, "Logo")),
+            selected = prefs.guideChannels,
+        ) { prefs.changeGuideChannels(it) }
         Options(
             label = "Recordings later",
             help = "A red tab at the end of a channel's row: how many of its recordings come after the hours shown, and when the next starts.",
@@ -351,7 +357,7 @@ fun SettingsScreen(
         ) { prefs.changeSubtitles(it) }
         Options(
             label = "Info box at the top",
-            help = "While a recording, show or movie plays: what it is, when it was recorded and aired, and what's next, at the top whenever the info bar shows. The player's Info button opens the full details either way.",
+            help = "While live TV, a recording, a show or a movie plays: what it is, when it aired, and what's next, at the top whenever the info bar shows. The player's Info button opens the full details either way.",
             options = listOf(Opt(true, "On"), Opt(false, "Off")),
             selected = prefs.infoBoxTop,
         ) { prefs.changeInfoBoxTop(it) }
@@ -470,7 +476,7 @@ private fun LiveTvSettings() {
     Section("Live TV")
     Options(
         label = "▲ over live TV",
-        help = "Next channel: ▲ goes up a channel, as CH+ does. Favourites bar: ▲ opens a row of your favourite channels across the top, with what's on now (also on the Favourites button under OK). Nothing: ▲ only shows the info bar. CH+ and CH− change channel whatever this says.",
+        help = "Next channel: ▲ goes up a channel, as CH+ does. Favourites bar: ▲ opens a row of your favourite channels across the top, with what's on now (also on the Favourites button under OK); ▲ again changes between favourites and recent channels. Nothing: ▲ only shows the info bar. CH+ and CH− change channel whatever this says.",
         options = listOf(Opt(Prefs.UP_CHANNEL, "Next channel"), Opt(Prefs.UP_FAVOURITES, "Favourites bar"), Opt(Prefs.UP_NOTHING, "Nothing")),
         selected = prefs.liveUp,
     ) { prefs.changeLiveUp(it) }
@@ -480,6 +486,12 @@ private fun LiveTvSettings() {
         options = listOf(Opt(false, "Off"), Opt(true, "Last channel")),
         selected = prefs.okTwiceLast,
     ) { prefs.changeOkTwiceLast(it) }
+    Options(
+        label = "Pause and seek display",
+        help = "What shows when you pause, rewind or skip ahead in live TV. Full: the whole info bar. Slim: one strip, so more of the picture shows. OK while it plays opens the same controls either way.",
+        options = listOf(Opt(false, "Full"), Opt(true, "Slim")),
+        selected = prefs.slimPause,
+    ) { prefs.changeSlimPause(it) }
     Options(
         label = "Favourites bar, no favourites yet",
         help = "Until there are favourite channels, the bar shows the channels watched lately, or only the place to add the channel playing.",

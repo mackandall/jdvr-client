@@ -128,7 +128,7 @@ fun MiniGuide(
         attempt { Jdvr.backend.programs(want, earliest, to) }?.let { list ->
             val byChannel = list.groupBy { it.channelId }
             want.forEach {
-                programs[it] = byChannel[it].orEmpty()
+                programs[it] = Program.fillGaps(byChannel[it].orEmpty(), it, earliest, to)
                 fetchedTo[it] = to
             }
         }
@@ -246,7 +246,7 @@ fun MiniGuide(
                         }
 
                         AndroidKeyEvent.KEYCODE_INFO, AndroidKeyEvent.KEYCODE_MENU -> {
-                            detail = sel
+                            if (sel?.noGuide != true) detail = sel
                         }
 
                         in AndroidKeyEvent.KEYCODE_0..AndroidKeyEvent.KEYCODE_9 -> {
@@ -277,7 +277,7 @@ fun MiniGuide(
                         AndroidKeyEvent.KEYCODE_DPAD_CENTER, AndroidKeyEvent.KEYCODE_ENTER -> {
                             // No guide data for the channel: OK still watches it.
                             val p = sel ?: return@onKeyEvent true.also { channels.getOrNull(row)?.let { onWatch(it.id) } }
-                            if (p.start.isBefore(LocalDateTime.now())) onWatch(p.channelId) else detail = p
+                            if (p.noGuide || p.start.isBefore(LocalDateTime.now())) onWatch(p.channelId) else detail = p
                         }
 
                         else -> {

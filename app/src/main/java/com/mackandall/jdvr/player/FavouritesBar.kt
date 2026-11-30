@@ -71,8 +71,8 @@ private sealed interface BarTile {
 
 /**
  * The favourites bar (Channels DVR's): a row across the top of live TV with each favourite
- * channel's logo and what's on now. ◀▶ move, OK watches, ▲ ▼ or Back close; the last place adds
- * the channel playing to the favourites or takes it out (Menu or Info on a channel takes that one
+ * channel's logo and what's on now. ◀▶ move, OK watches, ▲ changes between favourites and recent
+ * channels (kept), ▼ or Back close; the last place adds the channel playing to the favourites or takes it out (Menu or Info on a channel takes that one
  * out). No favourites yet: the recent channels, if Settings › Live TV says so.
  */
 @Composable
@@ -117,15 +117,21 @@ internal fun FavouritesBar(
                 .filter { it.id != currentChannelId }
                 .take(8)
         }
-    val showingRecent = favs != null && favs.isEmpty() && Jdvr.prefs.favouritesFallback == Prefs.RECENT && recent.isNotEmpty()
+    // ▲ in the bar: recent channels or favourites (null: as left last time, else recent while there are no favourites).
+    var picked by remember { mutableStateOf<Boolean?>(null) }
+    val showingRecent =
+        picked ?: (
+            recent.isNotEmpty() &&
+                (Jdvr.prefs.favouritesBarRecent || (favs != null && favs.isEmpty() && Jdvr.prefs.favouritesFallback == Prefs.RECENT))
+        )
     val shown = if (showingRecent) recent else favs.orEmpty()
     val tiles: List<BarTile> = shown.map { BarTile.Fav(it) } + BarTile.Edit
     val current = channels.firstOrNull { it.id == currentChannelId } ?: favs?.firstOrNull { it.id == currentChannelId }
     val isFavourite = favs?.any { it.id == currentChannelId } == true
 
     // Opening: on the channel playing when it's a favourite, else the first.
-    LaunchedEffect(favs != null) {
-        if (favs == null || index >= 0) return@LaunchedEffect
+    LaunchedEffect(favs != null, showingRecent) {
+        if (favs == null) return@LaunchedEffect
         index = shown.indexOfFirst { it.id == currentChannelId }.coerceAtLeast(0)
     }
     LaunchedEffect(index) { if (index >= 0) listState.animateScrollToItem((index - 2).coerceAtLeast(0)) }
@@ -169,7 +175,15 @@ internal fun FavouritesBar(
                 when (e.key.nativeKeyCode) {
                     AndroidKeyEvent.KEYCODE_DPAD_LEFT -> index = (index - 1).coerceAtLeast(0)
                     AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> index = (index + 1).coerceAtMost(tiles.lastIndex)
-                    AndroidKeyEvent.KEYCODE_DPAD_UP, AndroidKeyEvent.KEYCODE_DPAD_DOWN -> onClose()
+                    // Not while held: the ▲ that opened the bar repeats.
+                    AndroidKeyEvent.KEYCODE_DPAD_UP -> {
+                        if (e.nativeKeyEvent.repeatCount == 0) {
+                            val to = !showingRecent
+                            picked = to
+                            Jdvr.prefs.changeFavouritesBarRecent(to)
+                        }
+                    }
+                    AndroidKeyEvent.KEYCODE_DPAD_DOWN -> onClose()
                     AndroidKeyEvent.KEYCODE_DPAD_CENTER, AndroidKeyEvent.KEYCODE_ENTER -> {
                         when (val t = tiles.getOrNull(index)) {
                             is BarTile.Fav -> if (t.channel.id == currentChannelId) onClose() else onWatch(t.channel.id)
@@ -192,14 +206,17 @@ internal fun FavouritesBar(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text(if (showingRecent) "Recent channels" else "Favourites", color = Jc.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+            listOf("Favourites" to !showingRecent, "Recent" to showingRecent).forEach { (name, on) ->
+                Text(name, color = if (on) Jc.Text else Jc.Muted, fontSize = if (on) 20.sp else 16.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1)
+            }
             val hint =
                 when {
                     favs == null -> "Loading…"
-                    showingRecent -> "No favourites yet · OK watch · Back close"
-                    shown.isEmpty() -> "No favourites yet"
-                    canChange -> "OK watch · Menu take out · ▲ ▼ or Back close"
-                    else -> "OK watch · ▲ ▼ or Back close"
+                    showingRecent && shown.isEmpty() -> "No recent channels yet · ▲ favourites · ▼ close"
+                    showingRecent -> "OK watch · ▲ favourites · ▼ close"
+                    shown.isEmpty() -> "No favourites yet · ▲ recent channels · ▼ close"
+                    canChange -> "OK watch · Menu take out · ▲ recent channels · ▼ close"
+                    else -> "OK watch · ▲ recent channels · ▼ close"
                 }
             Text(note ?: hint, color = if (note != null) Jc.Text else Jc.Muted, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
