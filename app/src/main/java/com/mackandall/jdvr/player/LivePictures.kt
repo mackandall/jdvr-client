@@ -737,6 +737,7 @@ internal fun LivePictureView(
     modifier: Modifier = Modifier,
     fill: Boolean = false,
 ) {
+    val awake = rememberKeepAwake(player)
     AndroidView(
         factory = { ctx ->
             PlayerView(ctx).apply {
@@ -753,7 +754,10 @@ internal fun LivePictureView(
                 this.player = player
             }
         },
-        update = { if (it.player !== player) it.player = player },
+        update = {
+            if (it.player !== player) it.player = player
+            it.keepScreenOn = awake
+        },
         onRelease = { it.player = null },
         modifier = modifier,
     )
