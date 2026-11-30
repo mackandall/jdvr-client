@@ -2,16 +2,24 @@ package com.mackandall.jdvr.player
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -22,6 +30,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Border
@@ -30,6 +39,7 @@ import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import com.mackandall.jdvr.ui.Jc
+import com.mackandall.jdvr.ui.MinimalScroll
 import com.mackandall.jdvr.ui.ignoreOpeningOk
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -52,6 +62,7 @@ internal val NowFormat = DateTimeFormatter.ofPattern("EEE, MMM d  h:mm a")
  * play/pause, fast forward, next; then any extra buttons, and the date and time at the right.
  * [playFocus] goes on the play/pause button, where focus lands when the controls open.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun TransportBar(
     previous: TransportAction,
@@ -84,15 +95,36 @@ fun TransportBar(
         }
         picture?.let { TransportButton(it) }
         multiview?.let { TransportButton(it) }
-        Spacer(Modifier.width(8.dp))
-        extras()
-        Spacer(Modifier.weight(1f))
+        // Too many for the width (Info, Favourites, Audio, Subtitles, From start): they scroll sideways.
+        // Squeezed instead, the last one's label wrapped a letter a line and the bar filled the screen.
+        val margin = with(LocalDensity.current) { 8.dp.toPx() }
+        val rowScroll = remember(margin) { WithMargin(margin) }
+        CompositionLocalProvider(LocalBringIntoViewSpec provides rowScroll) {
+            Row(
+                // Padding (and the scroll's margin): room for the focused button's growth inside the clipped edges.
+                Modifier.weight(1f).horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) { extras() }
+        }
         if (clock) {
             // One line: squeezed by long extras (audio, Watch from start) it would wrap a letter a line
             // and stretch the bar up the screen.
             Text(LocalDateTime.now().format(NowFormat), color = Jc.Text, fontSize = 16.sp, maxLines = 1, softWrap = false)
         }
     }
+}
+
+/** [MinimalScroll], keeping [margin] clear either side of the focused button. */
+@OptIn(ExperimentalFoundationApi::class)
+private class WithMargin(
+    private val margin: Float,
+) : BringIntoViewSpec {
+    override fun calculateScrollDistance(
+        offset: Float,
+        size: Float,
+        containerSize: Float,
+    ): Float = MinimalScroll.calculateScrollDistance(offset - margin, size + 2 * margin, containerSize)
 }
 
 @Composable

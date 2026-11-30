@@ -16,18 +16,28 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -40,12 +50,14 @@ import coil3.compose.AsyncImage
 import com.mackandall.jdvr.data.Channel
 import com.mackandall.jdvr.data.Jdvr
 import com.mackandall.jdvr.data.MarkSymbols
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
-import timber.log.Timber
 import java.time.Duration
 import java.time.LocalDateTime
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import timber.log.Timber
 
 /** Episode History's mark symbols, fetched once (null without the plugin). */
 @Composable
@@ -92,12 +104,65 @@ fun ChannelsScreen(
             Text(NO_LIVE_TV, color = Jc.Muted, fontSize = 16.sp, modifier = Modifier.fillMaxWidth(0.7f))
             return@Column
         }
+        val listState = rememberLazyListState()
+        val scope = rememberCoroutineScope()
+        val rowFocus = remember { mutableMapOf<UUID, FocusRequester>() }
+        var focusedId by remember { mutableStateOf<UUID?>(null) }
+        // The page being moved to: a held key counts on from it, not from the row still focused.
+        var goal by remember { mutableStateOf<UUID?>(null) }
+        var paging by remember { mutableStateOf<Job?>(null) }
+
+        // CH+/CH− (and Page keys): as in the guide (Settings › Guide), a screenful or a set number of channels.
+        fun page(
+            dir: Int,
+            repeats: Int,
+        ) {
+            val from = list.indexOfFirst { it.id == (goal ?: focusedId) }
+            if (from < 0) return
+            val step = Jdvr.prefs.guidePageRows.takeIf { it > 0 } ?: (listState.layoutInfo.visibleItemsInfo.size - 1).coerceAtLeast(1)
+            val boost = if (!Jdvr.prefs.guideFastHold) 1 else if (repeats >= 30) 4 else if (repeats >= 10) 2 else 1
+            val to = (from + dir * step * boost).coerceIn(0, list.lastIndex)
+            if (to == from) return
+            val id = list[to].id
+            goal = id
+            paging?.cancel()
+            paging =
+                scope.launch {
+                    listState.scrollToItem((to - 1).coerceAtLeast(0))
+                    repeat(20) {
+                        if (rowFocus[id]?.tryFocus() == true && focusedId == id) {
+                            goal = null
+                            return@launch
+                        }
+                        delay(16)
+                    }
+                    goal = null
+                }
+        }
         LazyColumn(
+            state = listState,
             verticalArrangement = Arrangement.spacedBy(6.dp),
             contentPadding = PaddingValues(bottom = 32.dp),
+            modifier =
+                Modifier.onPreviewKeyEvent { e ->
+                    val dir =
+                        when (e.key) {
+                            Key.ChannelDown, Key.PageDown -> 1
+                            Key.ChannelUp, Key.PageUp -> -1
+                            else -> return@onPreviewKeyEvent false
+                        }
+                    if (e.type == KeyEventType.KeyDown) page(dir, e.nativeKeyEvent.repeatCount)
+                    true
+                },
         ) {
             items(list, key = { it.id }) { ch ->
-                ChannelRow(ch, symbols, if (ch == list.first()) Modifier.focusRequester(entry) else Modifier) { onPlay(ch.id) }
+                val focus = remember(ch.id) { FocusRequester() }
+                DisposableEffect(ch.id) {
+                    rowFocus[ch.id] = focus
+                    onDispose { if (rowFocus[ch.id] === focus) rowFocus.remove(ch.id) }
+                }
+                val way = if (ch == list.first()) Modifier.focusRequester(entry) else Modifier
+                ChannelRow(ch, symbols, way.focusRequester(focus).onFocusChanged { if (it.isFocused) focusedId = ch.id }) { onPlay(ch.id) }
             }
         }
     }
