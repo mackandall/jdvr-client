@@ -132,6 +132,17 @@ private var lastGuideChannel: Pair<String, UUID>? = null
 /** Each programme cell's own focus handle, by programme id: to put focus back on exactly that cell. */
 internal val LocalCellFocus = androidx.compose.runtime.staticCompositionLocalOf { mutableMapOf<UUID, FocusRequester>() }
 
+/**
+ * The time ▲▼ keep to from a programme: now when it's on now (the next channel's programme on now too,
+ * never one that ended since the window's half hour began), else its start, or the window's.
+ */
+internal fun guideAnchor(
+    start: LocalDateTime,
+    end: LocalDateTime,
+    windowStart: LocalDateTime,
+    now: LocalDateTime,
+): LocalDateTime = maxOf(if (!start.isAfter(now) && end.isAfter(now)) now else start, windowStart)
+
 private fun floorToHalfHour(t: LocalDateTime): LocalDateTime = t.truncatedTo(ChronoUnit.HOURS).plusMinutes(if (t.minute >= 30) 30 else 0)
 
 /**
@@ -422,10 +433,13 @@ internal fun GuideScreen(
     var verticalTo by remember { mutableStateOf<UUID?>(null) }
     var gridHasFocus by remember { mutableStateOf(false) }
 
+    // Where a row starts: what's on now, not what ended since the window's half hour began.
+    fun onAt(): LocalDateTime = maxOf(windowStart, LocalDateTime.now())
+
     fun onCellFocused(p: Program) {
         focused = p
         lastGuideChannel = Jdvr.serverKey to p.channelId
-        if (p.id == verticalTo) verticalTo = null else anchor = maxOf(p.start, windowStart)
+        if (p.id == verticalTo) verticalTo = null else anchor = guideAnchor(p.start, p.end, windowStart, LocalDateTime.now())
     }
 
     // ▲▼: the programme on at the anchor time in the next channel with guide data that way.
@@ -527,7 +541,7 @@ internal fun GuideScreen(
 
             Key.DirectionRight -> {
                 val windowEnd = windowStart.plusMinutes(windowMinutes)
-                val p = programs[ch.id].orEmpty().firstOrNull { it.end.isAfter(windowStart) && it.start.isBefore(windowEnd) }
+                val p = programs[ch.id].orEmpty().firstOrNull { it.end.isAfter(onAt()) && it.start.isBefore(windowEnd) }
                 p != null && cellFocus[p.id]?.tryFocus() == true
             }
 
@@ -541,8 +555,8 @@ internal fun GuideScreen(
         tileFocused = ch.id
         lastGuideChannel = Jdvr.serverKey to ch.id
         // The details show what's on it now; ▲▼ after ► keep to now.
-        programs[ch.id].orEmpty().firstOrNull { it.end.isAfter(windowStart) }?.let { focused = it }
-        anchor = windowStart
+        programs[ch.id].orEmpty().firstOrNull { it.end.isAfter(onAt()) }?.let { focused = it }
+        anchor = onAt()
     }
 
     // Back from a channel's schedule: the guide, on that channel's logo.
@@ -552,7 +566,7 @@ internal fun GuideScreen(
         scheduleList = emptyList()
         scheduleScrollTo = null
         returnTo = null
-        programs[ch.id].orEmpty().firstOrNull { it.end.isAfter(windowStart) }?.let { focused = it }
+        programs[ch.id].orEmpty().firstOrNull { it.end.isAfter(onAt()) }?.let { focused = it }
         guideScope.launch {
             repeat(20) {
                 delay(50)
@@ -573,7 +587,7 @@ internal fun GuideScreen(
         val end = loaded?.second
         if (minutes > 0 && (end == null || next.plusMinutes(windowMinutes).isAfter(end))) return true
         windowStart = next
-        pendingFocus = channelId to (if (minutes > 0) next.plusMinutes(windowMinutes - STEP_MINUTES) else next)
+        pendingFocus = channelId to (if (minutes > 0) next.plusMinutes(windowMinutes - STEP_MINUTES) else maxOf(next, LocalDateTime.now()))
         return true
     }
 
@@ -725,7 +739,7 @@ internal fun GuideScreen(
                                     Modifier.onPreviewKeyEvent { e ->
                                         if (e.type != KeyEventType.KeyDown || e.key != Key.DirectionDown) return@onPreviewKeyEvent false
                                         val first = channels?.firstOrNull() ?: return@onPreviewKeyEvent false
-                                        val p = programs[first.id].orEmpty().firstOrNull { it.end.isAfter(windowStart) } ?: return@onPreviewKeyEvent false
+                                        val p = programs[first.id].orEmpty().firstOrNull { it.end.isAfter(onAt()) } ?: return@onPreviewKeyEvent false
                                         cellFocus[p.id]?.let { it.tryFocus() } == true
                                     }
                                 if (groups.size > 1) {
@@ -803,7 +817,7 @@ internal fun GuideScreen(
                                         // The way back in (after the rail or a player): the programme picked to watch, else the last one on;
                                         // opening the guide, what's on now on the channel last focused in it (else the one last watched).
                                         val home =
-                                            (returnTo ?: focused ?: openingOn?.let { ch -> programs[ch].orEmpty().firstOrNull { it.end.isAfter(openingAt) } })
+                                            (returnTo ?: focused ?: (openingOn?.takeIf { on -> list.any { it.id == on } } ?: list.first().id).let { ch -> programs[ch].orEmpty().firstOrNull { it.end.isAfter(openingAt) } })
                                                 ?.takeIf { p -> list.any { it.id == p.channelId } }
                                         LazyColumn(state = listState, contentPadding = PaddingValues(bottom = 40.dp), modifier = Modifier.onFocusChanged { gridHasFocus = it.hasFocus }) {
                                             items(list, key = { it.id }) { ch ->

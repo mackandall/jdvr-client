@@ -93,6 +93,15 @@ class Prefs(
         p.edit().putBoolean("okTwiceLast", v).apply()
     }
 
+    /** OK on live TV pauses at once; holding it opens the controls. Off: OK opens the controls, as before. */
+    var okPauses by mutableStateOf(p.getBoolean("okPauses", false))
+        private set
+
+    fun changeOkPauses(v: Boolean) {
+        okPauses = v
+        p.edit().putBoolean("okPauses", v).apply()
+    }
+
     /** NextPVR: the channel group that holds the favourite channels (NextPVR has no favourites of its own). */
     var favouritesGroup by mutableStateOf(p.getString("favouritesGroup", FAVOURITES_GROUP)?.ifBlank { null } ?: FAVOURITES_GROUP)
         private set

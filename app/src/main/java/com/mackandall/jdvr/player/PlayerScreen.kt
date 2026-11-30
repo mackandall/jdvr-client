@@ -246,9 +246,22 @@ internal fun PlayerScreen(
     // second press, which goes to the last channel instead.
     var okPending by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
+    // Holding OK swaps the two pictures (picture in picture), so it can't open the controls.
+    fun holdSwaps() = Jdvr.prefs.holdOkSwap && extra != null
+
+    fun okAct() {
+        if (!Jdvr.prefs.okPauses || holdSwaps() || big.tuning || stream.error != null) {
+            ui.actionsOpen = true
+            return
+        }
+        // Pauses at once; slim shows only its strip, the others open the controls too.
+        if (Jdvr.prefs.pauseDisplay != com.mackandall.jdvr.data.Prefs.PAUSE_SLIM) ui.actionsOpen = true
+        big.pause()
+    }
+
     fun okPress() {
         if (!Jdvr.prefs.okTwiceLast) {
-            ui.actionsOpen = true
+            okAct()
             return
         }
         val waiting = okPending
@@ -262,7 +275,7 @@ internal fun PlayerScreen(
             scope.launch {
                 delay(OK_TWICE_MS)
                 okPending = null
-                ui.actionsOpen = true
+                okAct()
             }
     }
 
@@ -292,9 +305,9 @@ internal fun PlayerScreen(
                     okPending = null
                 }
                 // Only on the picture itself: no menu, list or question has the remote, no number typed.
-                val canHold =
-                    Jdvr.prefs.holdOkSwap && extra != null && stream.showing && !ui.anyPanel && !pictureMenu && !pickPicture &&
-                        ui.typed.isEmpty() && extra.state != PictureState.RECORDING_STOPPED && LivePictures.giveWay == null
+                val onPicture = stream.showing && !ui.anyPanel && !pictureMenu && !pickPicture && ui.typed.isEmpty() && LivePictures.giveWay == null
+                val canSwap = onPicture && Jdvr.prefs.holdOkSwap && extra != null && extra.state != PictureState.RECORDING_STOPPED
+                val canHold = canSwap || (onPicture && Jdvr.prefs.okPauses && !holdSwaps())
                 if (isOk && (canHold || okDownAt != 0L)) {
                     val now = System.currentTimeMillis()
                     when {
@@ -308,8 +321,12 @@ internal fun PlayerScreen(
                             // long-press time (400 ms on the Shield and onn); a tap never repeats.
                             if (!okHeld && okDownAt != 0L) {
                                 okHeld = true
-                                LivePictures.swap()
-                                ui.flash(if (LivePictures.swapped) "Swapped · hold OK to swap back" else "Swapped back", 2500)
+                                if (holdSwaps()) {
+                                    LivePictures.swap()
+                                    ui.flash(if (LivePictures.swapped) "Swapped · hold OK to swap back" else "Swapped back", 2500)
+                                } else {
+                                    ui.actionsOpen = true
+                                }
                             }
                         }
 
@@ -639,7 +656,15 @@ private fun LiveControls(
             previous = TransportAction(TransportIcon.Previous) { stream.backToTuneIn() },
             rewind = TransportAction(TransportIcon.Rewind) { stream.rewind() },
             stop = TransportAction(TransportIcon.Stop) { onStop() },
-            playPause = TransportAction(if (paused == null) TransportIcon.Pause else TransportIcon.Play) { stream.playPause() },
+            playPause =
+                TransportAction(if (paused == null) TransportIcon.Pause else TransportIcon.Play) {
+                    // Slim: pausing from the controls leaves the strip, not the full bar (OK then resumes).
+                    if (paused == null && Jdvr.prefs.pauseDisplay == com.mackandall.jdvr.data.Prefs.PAUSE_SLIM) {
+                        ui.showTransport(forMs = 3000)
+                        ui.actionsOpen = false
+                    }
+                    stream.playPause()
+                },
             forward = TransportAction(TransportIcon.Forward, rewound) { stream.forward() },
             // Next = back to live.
             next = TransportAction(TransportIcon.Next, rewound) { stream.toLive() },
@@ -928,7 +953,7 @@ private fun SlimBar(
             return@Column
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text((if (pausedAt != null) "OK resume" else "OK controls") + " · ← 10 s back · → 30 s ahead", color = Jc.Muted, fontSize = 13.sp, maxLines = 1, modifier = Modifier.weight(1f))
+            Text((if (pausedAt != null) "OK resume" else if (Jdvr.prefs.okPauses) "OK pause" else "OK controls") + (if (Jdvr.prefs.okPauses) " · hold OK controls" else "") + " · ← 10 s back · → 30 s ahead", color = Jc.Muted, fontSize = 13.sp, maxLines = 1, modifier = Modifier.weight(1f))
             Text(LocalDateTime.now().time(), color = Jc.Text, fontSize = 14.sp, maxLines = 1, softWrap = false)
         }
     }
@@ -1010,7 +1035,7 @@ private fun InfoBar(
                     com.mackandall.jdvr.data.Prefs.UP_NOTHING -> "CH change channel"
                     else -> "▲ / CH change channel"
                 }
-            val ok = if (Jdvr.prefs.okTwiceLast) "OK controls · OK twice last channel" else "OK controls"
+            val ok = (if (Jdvr.prefs.okPauses) "OK pause · hold OK controls" else "OK controls") + (if (Jdvr.prefs.okTwiceLast) " · OK twice last channel" else "")
             Text("$up · ▼ mini guide · 0–9 channel · ← 10 s back · → 30 s ahead · $ok · Back leave", color = Jc.Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             // The time: here, as the transport row is full on live TV (audio, From start).
             Text(LocalDateTime.now().format(NowFormat), color = Jc.Text, fontSize = 16.sp, maxLines = 1, softWrap = false, modifier = Modifier.padding(start = 16.dp))

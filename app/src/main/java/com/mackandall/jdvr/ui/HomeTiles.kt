@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -349,6 +350,17 @@ fun ListTile(
     }
 }
 
+// A tile's list keeps its scrolling to itself: what its last line couldn't scroll went on to Home's page,
+// which moved up and back down each time that line got focus.
+private val KeepsScroll =
+    object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+        override fun onPostScroll(
+            consumed: androidx.compose.ui.geometry.Offset,
+            available: androidx.compose.ui.geometry.Offset,
+            source: androidx.compose.ui.input.nestedscroll.NestedScrollSource,
+        ) = available
+    }
+
 @Composable
 private fun ScrollingLines(
     lines: List<TileLine>,
@@ -358,7 +370,7 @@ private fun ScrollingLines(
     firstModifier: Modifier,
     leftmost: Boolean,
 ) {
-    Column(modifier.verticalScroll(scroll).padding(vertical = 2.dp), verticalArrangement = Arrangement.spacedBy(LineGap)) {
+    Column(modifier.nestedScroll(KeepsScroll).verticalScroll(scroll).padding(vertical = 2.dp), verticalArrangement = Arrangement.spacedBy(LineGap)) {
         lines.forEachIndexed { i, l ->
             androidx.compose.runtime.key(l.key) {
                 Surface(

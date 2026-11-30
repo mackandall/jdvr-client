@@ -481,8 +481,14 @@ private fun LiveTvSettings() {
         selected = prefs.liveUp,
     ) { prefs.changeLiveUp(it) }
     Options(
+        label = "OK while watching",
+        help = "What OK does over live TV. Pauses: one press pauses, another resumes, and holding OK opens the controls (with Full or Slim with buttons they open when you pause). With a second picture open and Hold OK swapping them, OK opens the controls.",
+        options = listOf(Opt(false, "Opens the controls"), Opt(true, "Pauses")),
+        selected = prefs.okPauses,
+    ) { prefs.changeOkPauses(it) }
+    Options(
         label = "OK twice",
-        help = "Two quick presses of OK go back to the channel watched before; twice again comes back. With this on, one press waits a moment (less than half a second) before the controls open, to be sure it isn't two.",
+        help = "Two quick presses of OK go back to the channel watched before; twice again comes back. With this on, one press waits a moment (less than half a second) before it acts, to be sure it isn't two.",
         options = listOf(Opt(false, "Off"), Opt(true, "Last channel")),
         selected = prefs.okTwiceLast,
     ) { prefs.changeOkTwiceLast(it) }
