@@ -386,10 +386,10 @@ fun SettingsScreen(
         Section("Live TV")
         Options(
             label = "Pause and seek display",
-            help = "What shows when you pause, rewind or skip ahead in live TV. Full: the whole info bar. Slim: one strip, so more of the picture shows. OK while it plays opens the same controls either way.",
-            options = listOf(Opt(false, "Full"), Opt(true, "Slim")),
-            selected = prefs.slimPause,
-        ) { prefs.changeSlimPause(it) }
+            help = "What shows when you pause, rewind or skip ahead in live TV. Full: the whole info bar. Slim: one strip, so more of the picture shows; OK while it plays opens the full controls. Slim with buttons: OK opens the strip with the controls in one row, and pausing there keeps it small (for remotes without a Pause key).",
+            options = listOf(Opt(Prefs.PAUSE_FULL, "Full"), Opt(Prefs.PAUSE_SLIM, "Slim"), Opt(Prefs.PAUSE_BUTTONS, "Slim with buttons")),
+            selected = prefs.pauseDisplay,
+        ) { prefs.changePauseDisplay(it) }
         Section("Picture in picture")
         Options(
             label = "Corner",
