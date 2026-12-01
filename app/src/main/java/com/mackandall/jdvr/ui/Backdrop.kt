@@ -15,6 +15,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.BlendMode
@@ -41,7 +42,8 @@ fun Backdrop(
 ) {
     // Whether the wide picture is usable: null until it has loaded.
     var wideOk by remember(wide) { mutableStateOf<Boolean?>(if (wide.isNullOrEmpty()) false else null) }
-    Box(Modifier.fillMaxSize()) {
+    // The blown-up poster is drawn larger than the page: unclipped, it covered the icon strip beside it.
+    Box(Modifier.fillMaxSize().clipToBounds()) {
         if (wideOk != false) {
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val w = maxWidth * 0.7f
