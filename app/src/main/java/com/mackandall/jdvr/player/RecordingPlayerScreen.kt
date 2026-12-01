@@ -595,6 +595,7 @@ private fun recordingPlayer(
     val extractors = DefaultExtractorsFactory().setTsExtractorTimestampSearchBytes(8 * 1024 * 1024)
     return ExoPlayer
         .Builder(context, renderersFactory(context))
+        .setLoadControl(bufferControl())
         .setMediaSourceFactory(DefaultMediaSourceFactory(OkHttpDataSource.Factory(Jdvr.http), extractors))
         .setSeekBackIncrementMs(10_000)
         .setSeekForwardIncrementMs(30_000)

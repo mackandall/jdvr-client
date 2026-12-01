@@ -275,6 +275,15 @@ class Prefs(
         p.edit().putBoolean("okPauses", v).apply()
     }
 
+    /** How long the screen stays on while playback is paused, in minutes: 0 not at all, [AWAKE_ALWAYS] for as long as it's paused. */
+    var pauseAwakeMinutes by mutableStateOf(p.getInt("pauseAwakeMinutes", 60))
+        private set
+
+    fun changePauseAwakeMinutes(v: Int) {
+        pauseAwakeMinutes = v
+        p.edit().putInt("pauseAwakeMinutes", v).apply()
+    }
+
     /** The box at the top while a recording, an archive item or live TV plays (with the info bar). */
     var infoBoxTop by mutableStateOf(p.getBoolean("infoBoxTop", true))
         private set
@@ -673,6 +682,7 @@ class Prefs(
     }
 
     companion object {
+        const val AWAKE_ALWAYS = -1
         const val PAUSE_FULL = "full"
         const val PAUSE_SLIM = "slim"
         const val PAUSE_BUTTONS = "buttons"

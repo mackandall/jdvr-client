@@ -383,6 +383,12 @@ fun SettingsScreen(
                 selected = prefs.stillWatchingAfter,
             ) { prefs.changeStillWatchingAfter(it) }
         }
+        Options(
+            label = "Keep the screen on while paused",
+            help = "How long this TV stays awake with live TV, a recording or a movie paused. After that it follows the TV's own screensaver and sleep settings, and live TV stops when the TV sleeps. Always: a still picture stays up for as long as it's paused.",
+            options = listOf(Opt(0, "Off"), Opt(60, "1 hour"), Opt(240, "4 hours"), Opt(Prefs.AWAKE_ALWAYS, "Always")),
+            selected = prefs.pauseAwakeMinutes,
+        ) { prefs.changePauseAwakeMinutes(it) }
         Section("Live TV")
         Options(
             label = "OK while watching",
