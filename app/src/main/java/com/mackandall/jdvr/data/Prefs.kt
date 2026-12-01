@@ -102,6 +102,15 @@ class Prefs(
         p.edit().putBoolean("okPauses", v).apply()
     }
 
+    /** How long the screen stays on while playback is paused, in minutes: 0 not at all, [AWAKE_ALWAYS] for as long as it's paused. */
+    var pauseAwakeMinutes by mutableStateOf(p.getInt("pauseAwakeMinutes", 60))
+        private set
+
+    fun changePauseAwakeMinutes(v: Int) {
+        pauseAwakeMinutes = v
+        p.edit().putInt("pauseAwakeMinutes", v).apply()
+    }
+
     /** NextPVR: the channel group that holds the favourite channels (NextPVR has no favourites of its own). */
     var favouritesGroup by mutableStateOf(p.getString("favouritesGroup", FAVOURITES_GROUP)?.ifBlank { null } ?: FAVOURITES_GROUP)
         private set
@@ -748,6 +757,7 @@ class Prefs(
         const val UP_CHANNEL = "channel"
         const val UP_FAVOURITES = "favourites"
         const val UP_NOTHING = "nothing"
+        const val AWAKE_ALWAYS = -1
         const val FAVOURITES_GROUP = "Favourites"
         const val RECENT = "recent"
         const val NONE = "none"

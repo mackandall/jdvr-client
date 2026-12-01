@@ -73,6 +73,8 @@ internal fun livePlayer(
                         .setPrioritizeTimeOverSizeThresholds(false)
                         .build(),
                 )
+            } else {
+                setLoadControl(bufferControl())
             }
         }
         .setMediaSourceFactory(
