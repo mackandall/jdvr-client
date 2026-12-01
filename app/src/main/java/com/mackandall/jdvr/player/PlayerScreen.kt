@@ -102,6 +102,7 @@ internal fun PlayerScreen(
     val symbols = rememberMarkSymbols()
     val focus = remember { FocusRequester() }
     val playFocus = remember { FocusRequester() }
+    val retryFocus = remember { FocusRequester() }
     // The stream lives in the picture (it goes on playing in the guide after Back); this only shows it.
     val ui = picture.ui
     val info = remember { LiveInfo() }
@@ -178,6 +179,26 @@ internal fun PlayerScreen(
     LaunchedEffect(ui.miniOpen) { if (!ui.miniOpen) focus.tryFocus() }
     if (ui.favouritesOpen) androidx.activity.compose.BackHandler { ui.favouritesOpen = false }
     LaunchedEffect(ui.favouritesOpen) { if (!ui.favouritesOpen) focus.tryFocus() }
+    // An error's buttons get the remote (nothing else gave it to them, so Back couldn't be reached),
+    // again after a panel over them closes; the picture has it back once the error has gone.
+    val failed = stream.error != null && bigExtra == null
+    var errorHadFocus by remember { mutableStateOf(false) }
+    LaunchedEffect(failed, ui.actionsOpen, ui.miniOpen, ui.infoOpen, ui.favouritesOpen, ui.pictureOpen) {
+        if (failed) {
+            errorHadFocus = true
+            ui.actionsOpen = false
+            if (ui.miniOpen || ui.infoOpen || ui.favouritesOpen || ui.pictureOpen) return@LaunchedEffect
+            // After the closing panel's own request for the picture.
+            delay(100)
+            repeat(10) {
+                if (retryFocus.tryFocus()) return@LaunchedEffect
+                delay(50)
+            }
+        } else if (errorHadFocus) {
+            errorHadFocus = false
+            focus.tryFocus()
+        }
+    }
     // A channel outside the group picked (a favourite, the last channel): its name for the info bars.
     LaunchedEffect(channelId) { info.loadChannel(channelId) }
     LaunchedEffect(channelId, info.channel(channelId)?.now?.id) { info.loadNow(channelId) }
@@ -413,7 +434,7 @@ internal fun PlayerScreen(
                 },
             )
         }
-        LiveMessages(stream, ui, onExit)
+        LiveMessages(stream, ui, retryFocus, onExit)
         // Picture in picture: the small picture, its menu and the channel list to pick it from.
         if (extra != null) {
             PictureInPicture(picture, extra, swapped, info.channel(stream.channelId), barUp = !ui.miniOpen && !ui.infoOpen && osd && big.showing, barHeight = if (!slim) 222.dp else if (ui.actionsOpen) 164.dp else 122.dp, boxUp = topBox, onFailed = { msg ->
@@ -698,6 +719,7 @@ private fun LiveControls(
 private fun androidx.compose.foundation.layout.BoxScope.LiveMessages(
     stream: LiveStream,
     ui: LiveOverlays,
+    retryFocus: FocusRequester,
     onExit: () -> Unit,
 ) {
     // In the bar when it shows; up here only behind the mini guide.
@@ -748,7 +770,7 @@ private fun androidx.compose.foundation.layout.BoxScope.LiveMessages(
         ) {
             Text(it, color = Jc.Amber, fontSize = 18.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button("Try again", primary = true) { stream.retry() }
+                Button("Try again", primary = true, modifier = Modifier.focusRequester(retryFocus)) { stream.retry() }
                 Button("Back", onClick = onExit)
             }
         }
