@@ -23,6 +23,8 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import java.util.UUID
 
+private fun Program.covers(t: LocalDateTime) = !t.isBefore(start) && t.isBefore(end)
+
 /** This visit's buffer: the one recording now (an older, finished one is the wrong place to land). */
 internal fun List<Buffer>.currentBuffer() = lastOrNull { it.recording && it.itemId != null }
 
@@ -130,6 +132,44 @@ internal class LiveInfo {
 
     suspend fun loadChannels() {
         attempt { channels = Jdvr.backend.channels() }
+    }
+
+    // The channel's programmes around the moment on screen, when that's before the one on now
+    // (paused or rewound past a programme change).
+    private var around by mutableStateOf<List<Program>>(emptyList())
+    private var checkedAt = 0L
+
+    /** The programme on [channelId] at [t]: the one on now, an earlier one, or (none known) the one on now. */
+    fun programAt(
+        channelId: UUID,
+        t: LocalDateTime,
+    ): Program? {
+        val now = channel(channelId)?.now
+        return now?.takeIf { it.covers(t) } ?: around.firstOrNull { it.channelId == channelId && it.covers(t) } ?: now
+    }
+
+    /**
+     * Keeps the programme on now, and the one at [watching], up to date: the guide moves on while
+     * you watch, pause or fall behind (paused two hours, the bar still showed the first programme).
+     */
+    suspend fun keepCurrent(
+        channelId: UUID,
+        watching: LocalDateTime,
+    ) {
+        val ms = System.currentTimeMillis()
+        if (ms - checkedAt < 30_000) return
+        val on = channel(channelId)?.now
+        val ended = on != null && !LocalDateTime.now().isBefore(on.end)
+        val earlier = programAt(channelId, watching)?.covers(watching) == false
+        if (!ended && !earlier) return
+        checkedAt = ms
+        if (ended) {
+            loadChannels()
+            if (channels.none { it.id == channelId }) attempt { Jdvr.backend.allChannels() }?.let { allChannels = it }
+        }
+        if (earlier || ended) {
+            attemptQuietly { Jdvr.backend.programs(listOf(channelId), watching.minusHours(1), LocalDateTime.now()) }?.let { around = it }
+        }
     }
 
     suspend fun loadBuffers(channelId: UUID) {

@@ -351,11 +351,42 @@ fun AppRoot(
             if (!stripHasFocus) stripOut = false
         }
     }
+    // Holding Back, anywhere: ask whether to exit (families asked "how do I get out?").
+    var exitAsk by remember { mutableStateOf(false) }
+    var backHeld by remember { mutableStateOf(false) }
+    val exitActivity = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity
+    if (exitAsk) {
+        com.mackandall.jdvr.ui.ExitAsk(
+            onExit = {
+                exitAsk = false
+                playingChannel = null
+                playingRecording = null
+                com.mackandall.jdvr.player.LivePictures.closeAll()
+                exitActivity?.finish()
+            },
+            onStay = { exitAsk = false },
+        )
+    }
     Box(
         Modifier
             .fillMaxSize()
             .screenBackground()
             .onPreviewKeyEvent { e ->
+                // Back held: its repeats open the question, and its release does nothing else.
+                if (e.key == Key.Back) {
+                    if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount > 0) {
+                        if (!backHeld) {
+                            backHeld = true
+                            exitAsk = true
+                        }
+                        return@onPreviewKeyEvent true
+                    }
+                    if (e.type == KeyEventType.KeyUp && backHeld) {
+                        backHeld = false
+                        return@onPreviewKeyEvent true
+                    }
+                    if (e.type == KeyEventType.KeyDown) backHeld = false
+                }
                 // ► from the brought-out strip: back to where the user was, and the strip goes away.
                 if (stripOut && stripHasFocus && e.type == KeyEventType.KeyDown && e.key == Key.DirectionRight) {
                     val returned = entry.tryFocus() && screenHasFocus
