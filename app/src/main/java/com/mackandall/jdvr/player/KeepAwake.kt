@@ -59,5 +59,69 @@ internal fun rememberKeepAwake(player: Player): Boolean {
             pausedAwake = false
         }
     }
+    // A Bluetooth speaker that switches itself off after a while with no sound: a faint second of it now and then.
+    val nudgeMinutes = Jdvr.prefs.speakerNudgeMinutes
+    LaunchedEffect(player, paused && pausedAwake, nudgeMinutes) {
+        if (!(paused && pausedAwake) || nudgeMinutes <= 0) return@LaunchedEffect
+        while (true) {
+            delay(nudgeMinutes * 60_000L)
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { playFaintTone() }
+        }
+    }
     return playing || (paused && pausedAwake)
+}
+
+private const val TONE_RATE = 48_000
+
+/**
+ * [ms] of a faint low tone (about −46 dBFS, [hz]) that fades in and out, as 16-bit mono samples: quiet
+ * enough not to be heard over a paused room, enough for a speaker to count as sound.
+ */
+internal fun faintTone(
+    ms: Int = 1200,
+    hz: Double = 220.0,
+    level: Double = 0.005,
+    rate: Int = TONE_RATE,
+): ShortArray {
+    val n = rate * ms / 1000
+    val fade = (rate / 5).coerceAtMost(n / 2).coerceAtLeast(1)
+    return ShortArray(n) { i ->
+        val ramp = minOf(1.0, i.toDouble() / fade, (n - 1 - i).toDouble() / fade)
+        (Short.MAX_VALUE * level * ramp * kotlin.math.sin(2 * Math.PI * hz * i / rate)).toInt().toShort()
+    }
+}
+
+/** Plays [faintTone] once, on its own (the paused player's audio stays as it was). */
+private suspend fun playFaintTone() {
+    val samples = faintTone()
+    val track =
+        runCatching {
+            android.media.AudioTrack
+                .Builder()
+                .setAudioAttributes(
+                    android.media.AudioAttributes
+                        .Builder()
+                        .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                        .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
+                        .build(),
+                ).setAudioFormat(
+                    android.media.AudioFormat
+                        .Builder()
+                        .setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(TONE_RATE)
+                        .setChannelMask(android.media.AudioFormat.CHANNEL_OUT_MONO)
+                        .build(),
+                ).setTransferMode(android.media.AudioTrack.MODE_STATIC)
+                .setBufferSizeInBytes(samples.size * 2)
+                .build()
+        }.getOrNull() ?: return
+    try {
+        track.write(samples, 0, samples.size)
+        track.play()
+        delay(samples.size * 1000L / TONE_RATE + 200)
+    } catch (_: Exception) {
+    } finally {
+        runCatching { track.stop() }
+        track.release()
+    }
 }

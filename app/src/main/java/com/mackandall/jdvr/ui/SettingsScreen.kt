@@ -131,6 +131,12 @@ fun SettingsScreen(
             selected = prefs.guideFastHold,
         ) { prefs.changeGuideFastHold(it) }
         Options(
+            label = "Back in the guide",
+            help = "Scrolled down the channels, Back first goes to the top channel at what's on now; Back again leaves the guide.",
+            options = listOf(Opt(true, "To the top first"), Opt(false, "Leaves the guide")),
+            selected = prefs.guideBackTop,
+        ) { prefs.changeGuideBackTop(it) }
+        Options(
             label = "OK on a programme on now",
             help = "Watch the channel: one press tunes it; hold OK (or press Menu) for its actions. Programmes later on still open their actions.",
             options = listOf(Opt(false, "Show its actions"), Opt(true, "Watch the channel")),
@@ -389,6 +395,12 @@ fun SettingsScreen(
             options = listOf(Opt(0, "Off"), Opt(60, "1 hour"), Opt(240, "4 hours"), Opt(Prefs.AWAKE_ALWAYS, "Always")),
             selected = prefs.pauseAwakeMinutes,
         ) { prefs.changePauseAwakeMinutes(it) }
+        Options(
+            label = "Keep a speaker on while paused",
+            help = "Some Bluetooth speakers and soundbars switch themselves off after a while with no sound. While paused (and the screen is on), play a faint low sound for a second this often to keep them on.",
+            options = listOf(Opt(0, "Off"), Opt(5, "Every 5 minutes"), Opt(10, "Every 10 minutes")),
+            selected = prefs.speakerNudgeMinutes,
+        ) { prefs.changeSpeakerNudgeMinutes(it) }
         Section("Live TV")
         Options(
             label = "OK while watching",

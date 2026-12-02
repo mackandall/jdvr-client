@@ -208,6 +208,13 @@ internal fun PlayerScreen(
             tick++
         }
     }
+    // The programme on now, and at the moment on screen, as the guide moves on.
+    LaunchedEffect(channelId) {
+        while (true) {
+            info.keepCurrent(stream.channelId, LocalDateTime.now().minusNanos(stream.behindLiveMs() * 1_000_000))
+            delay(10_000)
+        }
+    }
 
     // The controls' handlers stay the same between key down and key up: rebuilt (every key press
     // recomposes the screen), the row's buttons lost their clicks.
@@ -613,11 +620,14 @@ private fun LiveControls(
             info.fromStart?.let { rec -> Button("From start") { onFromStart(rec) } }
         }
     }
+    val watchingAt = LocalDateTime.now().minusNanos(offset * 1_000_000)
+    // The programme at the moment on screen: paused or behind, it may be an earlier one.
+    val shown = info.programAt(stream.channelId, watchingAt)
     if (slim) {
-        SlimBar(channel, symbols, modifier, behind, recording, LocalDateTime.now().minusNanos(offset * 1_000_000), stream.bufferFrom(offset), paused, did, ui.actionsOpen, buttons)
+        SlimBar(channel, shown, symbols, modifier, behind, recording, LocalDateTime.now().minusNanos(offset * 1_000_000), stream.bufferFrom(offset), paused, did, ui.actionsOpen, buttons)
         return
     }
-    InfoBar(channel, symbols, modifier, behindMs = behind, recording = recording, formats = formats, watchingAt = LocalDateTime.now().minusNanos(offset * 1_000_000), bufferFrom = stream.bufferFrom(offset), pausedAt = paused) { buttons() }
+    InfoBar(channel, symbols, modifier, program = shown, behindMs = behind, recording = recording, formats = formats, watchingAt = LocalDateTime.now().minusNanos(offset * 1_000_000), bufferFrom = stream.bufferFrom(offset), pausedAt = paused) { buttons() }
 }
 
 /** Messages over the picture: paused (behind the mini guide), notes, typed digits, and errors. */
@@ -826,6 +836,7 @@ private fun TopInfoBox(
 @Composable
 private fun SlimBar(
     channel: Channel?,
+    now: com.mackandall.jdvr.data.Program?,
     symbols: MarkSymbols?,
     modifier: Modifier,
     behindMs: Long,
@@ -838,7 +849,6 @@ private fun SlimBar(
     open: Boolean,
     buttons: @Composable () -> Unit,
 ) {
-    val now = channel?.now
     val sub = listOfNotNull(now?.seasonEpisode, Marks.parse(now?.rawEpisodeTitle, symbols).title).joinToString(" · ")
     Column(
         modifier.fillMaxWidth().background(Jc.Ink.copy(alpha = 0.9f)).padding(horizontal = 36.dp, vertical = 10.dp),
@@ -892,6 +902,8 @@ private fun InfoBar(
     channel: Channel?,
     symbols: MarkSymbols?,
     modifier: Modifier,
+    // The programme to show: the one on now, or an earlier one when paused or behind.
+    program: com.mackandall.jdvr.data.Program? = channel?.now,
     behindMs: Long = 0L,
     recording: Boolean = false,
     formats: PlayingFormats? = null,
@@ -901,7 +913,7 @@ private fun InfoBar(
     pausedAt: java.time.Instant? = null,
     actions: @Composable () -> Unit = {},
 ) {
-    val now = channel?.now
+    val now = program
     val marks = Marks.parse(now?.rawEpisodeTitle, symbols)
     Column(
         modifier.fillMaxWidth().background(Jc.Ink.copy(alpha = 0.94f)).padding(horizontal = 36.dp, vertical = 22.dp),

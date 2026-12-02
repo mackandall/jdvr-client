@@ -35,6 +35,10 @@ class Prefs(
     var guideFastHold by mutableStateOf(p.getBoolean("guideFastHold", false))
         private set
 
+    // Back in the guide, scrolled down: to the top channel first (as Channels DVR does), then out.
+    var guideBackTop by mutableStateOf(p.getBoolean("guideBackTop", true))
+        private set
+
     /** The channel's sound while it plays in the guide: "on", "lower" or "mute". */
     var guideSound by mutableStateOf(p.getString("guideSound", LOWER) ?: LOWER)
         private set
@@ -74,6 +78,15 @@ class Prefs(
     /** Live TV with a second picture open: holding OK swaps the two (off: holding OK is just a press). */
     var holdOkSwap by mutableStateOf(p.getBoolean("holdOkSwap", true))
         private set
+
+    /** A faint sound every this many minutes while paused, so a Bluetooth speaker doesn't switch itself off: 0 never. */
+    var speakerNudgeMinutes by mutableStateOf(p.getInt("speakerNudgeMinutes", 0))
+        private set
+
+    fun changeSpeakerNudgeMinutes(v: Int) {
+        speakerNudgeMinutes = v
+        p.edit().putInt("speakerNudgeMinutes", v).apply()
+    }
 
     /** Guide and search: a programme's actions "docked" on the right, or "floating" in the middle. */
     var programActions by mutableStateOf(p.getString("programActions", DOCKED) ?: DOCKED)
@@ -610,6 +623,11 @@ class Prefs(
     fun changeGuidePageRows(v: Int) {
         guidePageRows = v
         p.edit().putInt("guidePageRows", v).apply()
+    }
+
+    fun changeGuideBackTop(v: Boolean) {
+        guideBackTop = v
+        p.edit().putBoolean("guideBackTop", v).apply()
     }
 
     fun changeGuideFastHold(v: Boolean) {
