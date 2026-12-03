@@ -33,8 +33,9 @@ class TeletextPayloadReaderFactory(
         streamType: Int,
         esInfo: TsPayloadReader.EsInfo,
     ): TsPayloadReader? {
-        // Private data (0x06) with a Teletext descriptor listing subtitle pages.
-        if (streamType == 0x06) {
+        // Private data (PMT type 0x06) with a Teletext descriptor listing subtitle pages. Media3
+        // passes -1 for private data it doesn't recognise, which is how Teletext arrives.
+        if (streamType == 0x06 || streamType == -1) {
             val pages = TeletextDescriptor.subtitlePages(esInfo.descriptorBytes)
             if (pages.isNotEmpty()) return PesReader(TeletextReader(pages))
         }
