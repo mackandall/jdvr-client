@@ -36,7 +36,12 @@ private fun options(
     player: Player,
     type: Int,
 ): List<TrackOption> =
-    player.currentTracks.groups.filter { it.type == type && it.isSupported }.flatMap { g ->
+    player.currentTracks.groups.filter { it.type == type && it.isSupported }.let { groups ->
+        // CC1 is offered on every channel (US captions, often unannounced); where the stream has
+        // its own subtitles (DVB Teletext: Australia, Europe), that empty CC would only be in the way.
+        val cea = { g: Tracks.Group -> g.getTrackFormat(0).sampleMimeType?.contains("cea", ignoreCase = true) == true }
+        if (type == C.TRACK_TYPE_TEXT && groups.any { !cea(it) }) groups.filterNot(cea) else groups
+    }.flatMap { g ->
         (0 until g.length).filter { g.isTrackSupported(it) }.map { i ->
             val f = g.getTrackFormat(i)
             val kind =
