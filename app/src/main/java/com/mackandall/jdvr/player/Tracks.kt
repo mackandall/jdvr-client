@@ -8,6 +8,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.media3.common.C
+import androidx.media3.common.Format
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.TrackSelectionParameters
@@ -98,13 +100,64 @@ fun TrackButtons(player: Player) {
     AudioButton(player)
 }
 
+/** Short codec name for the audio badge ("DD", "AAC"…), from the track's MIME type. */
+private fun codecShort(mime: String?, codecs: String?): String =
+    when (mime) {
+        MimeTypes.AUDIO_AC3 -> "DD"
+        MimeTypes.AUDIO_E_AC3, MimeTypes.AUDIO_E_AC3_JOC -> "DD+"
+        MimeTypes.AUDIO_AC4 -> "AC-4"
+        MimeTypes.AUDIO_AAC, MimeTypes.AUDIO_MP4, "audio/mp4a-latm" -> "AAC"
+        MimeTypes.AUDIO_MPEG_L2 -> "MP2"
+        MimeTypes.AUDIO_MPEG, MimeTypes.AUDIO_MPEG_L1 -> "MP3"
+        MimeTypes.AUDIO_DTS, MimeTypes.AUDIO_DTS_HD, MimeTypes.AUDIO_DTS_EXPRESS, MimeTypes.AUDIO_DTS_X -> "DTS"
+        MimeTypes.AUDIO_TRUEHD -> "TrueHD"
+        MimeTypes.AUDIO_RAW -> "PCM"
+        MimeTypes.AUDIO_OPUS -> "Opus"
+        MimeTypes.AUDIO_FLAC -> "FLAC"
+        else -> mime?.substringAfter('/')?.uppercase()?.take(6) ?: codecs ?: "Audio"
+    }
+
+/** Long codec name for the caption above the row. */
+private fun codecLong(short: String): String =
+    when (short) {
+        "DD" -> "Dolby Digital"
+        "DD+" -> "Dolby Digital Plus"
+        "MP2" -> "MPEG audio"
+        else -> short
+    }
+
+private fun channelsShort(n: Int): String? =
+    when (n) {
+        Format.NO_VALUE, 0 -> null
+        1 -> "1.0"
+        2 -> "2.0"
+        3 -> "2.1"
+        6 -> "5.1"
+        8 -> "7.1"
+        else -> "${n}ch"
+    }
+
+/**
+ * The audio button: a badge with what's playing ("DD | 5.1"), shown even with one track, so you
+ * can see what reaches the speakers and whether a recording came through right. OK steps to the
+ * next track when there's more than one; the language shows when the tracks differ in it.
+ */
 @Composable
 fun AudioButton(player: Player) {
     tracksVersion(player).let { }
     val audio = options(player, C.TRACK_TYPE_AUDIO)
-    if (audio.size > 1) {
-        val current = audio.indexOfFirst { it.selected }
-        OptionButton(OptionGlyph.Audio, "Audio: " + (audio.getOrNull(current)?.label ?: "Auto") + " · OK to change") {
+    if (audio.isEmpty()) return
+    val current = audio.indexOfFirst { it.selected }.coerceAtLeast(0)
+    val track = audio[current]
+    val f = track.group.getTrackFormat(track.index)
+    val codec = codecShort(f.sampleMimeType, f.codecs)
+    val channels = channelsShort(f.channelCount)
+    val languages = audio.map { it.group.getTrackFormat(it.index).language }.distinct()
+    val lang = if (languages.size > 1) f.language?.takeIf { it.isNotBlank() && it != "und" }?.take(2)?.uppercase() else null
+    val what = listOfNotNull(languageName(f.language), codecLong(codec) + (channels?.let { " $it" } ?: "")).joinToString(" · ")
+    val caption = "Audio: $what · " + if (audio.size > 1) "OK for next (${current + 1} of ${audio.size})" else "only track"
+    OptionButton(caption, onClick = {
+        if (audio.size > 1) {
             val next = audio[(current + 1).mod(audio.size)]
             player.trackSelectionParameters =
                 player.trackSelectionParameters
@@ -112,7 +165,15 @@ fun AudioButton(player: Player) {
                     .setOverrideForType(TrackSelectionOverride(next.group.mediaTrackGroup, next.index))
                     .build()
         }
-    }
+    }) { AudioBadge(codec, channels, lang) }
+}
+
+/** Whether captions or subtitles are showing (for the info bar's CC tag). */
+@Composable
+fun captionsOn(player: Player): Boolean {
+    tracksVersion(player).let { }
+    if (C.TRACK_TYPE_TEXT in player.trackSelectionParameters.disabledTrackTypes) return false
+    return options(player, C.TRACK_TYPE_TEXT).any { it.selected }
 }
 
 @Composable

@@ -720,10 +720,10 @@ private fun LiveControls(
     // The programme at the moment on screen: paused or behind, it may be an earlier one.
     val shown = info.programAt(stream.channelId, watchingAt)
     if (slim) {
-        SlimBar(channel, shown, symbols, modifier, behind, recording, LocalDateTime.now().minusNanos(offset * 1_000_000), stream.bufferFrom(offset), paused, did, ui.actionsOpen, buttons)
+        SlimBar(channel, shown, symbols, modifier, behind, recording, LocalDateTime.now().minusNanos(offset * 1_000_000), stream.bufferFrom(offset), paused, did, ui.actionsOpen, captionsOn(player), buttons)
         return
     }
-    InfoBar(channel, symbols, modifier, program = shown, behindMs = behind, recording = recording, formats = formats, watchingAt = LocalDateTime.now().minusNanos(offset * 1_000_000), bufferFrom = stream.bufferFrom(offset), pausedAt = paused) { buttons() }
+    InfoBar(channel, symbols, modifier, program = shown, behindMs = behind, recording = recording, formats = formats, watchingAt = LocalDateTime.now().minusNanos(offset * 1_000_000), bufferFrom = stream.bufferFrom(offset), pausedAt = paused, captions = captionsOn(player)) { buttons() }
 }
 
 /** Messages over the picture: paused (behind the mini guide), notes, typed digits, and errors. */
@@ -943,6 +943,7 @@ private fun SlimBar(
     did: String?,
     // The controls are up ("Slim with buttons"): they take the hints' place.
     open: Boolean,
+    captions: Boolean,
     buttons: @Composable () -> Unit,
 ) {
     val sub = listOfNotNull(now?.seasonEpisode, Marks.parse(now?.rawEpisodeTitle, symbols).title).joinToString(" · ")
@@ -973,6 +974,7 @@ private fun SlimBar(
             } else {
                 Text("● LIVE", color = Jc.Recording, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
             }
+            if (captions) CcBadge(true, 12.sp)
             if (open) Text(LocalDateTime.now().time(), color = Jc.Text, fontSize = 14.sp, maxLines = 1, softWrap = false)
         }
         if (now != null) {
@@ -1007,6 +1009,8 @@ private fun InfoBar(
     watchingAt: LocalDateTime = LocalDateTime.now(),
     bufferFrom: LocalDateTime? = null,
     pausedAt: java.time.Instant? = null,
+    // Captions showing: a pink CC tag beside LIVE, seen even with the controls hidden.
+    captions: Boolean = false,
     actions: @Composable () -> Unit = {},
 ) {
     val now = program
@@ -1037,6 +1041,7 @@ private fun InfoBar(
                 } else {
                     Text("● LIVE", color = Jc.Recording, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                 }
+                if (captions) CcBadge(true, 12.sp)
             }
         }
         val sub = listOfNotNull(now?.seasonEpisode, marks.title).joinToString(" · ")

@@ -4,7 +4,11 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -109,9 +113,29 @@ fun OptionButton(
     lit: Boolean = false,
     onClick: () -> Unit,
 ) {
+    OptionButton(caption, onClick) {
+        val color = LocalContentColor.current
+        when (glyph) {
+            OptionGlyph.Captions -> CcBadge(lit, 13.sp)
+            OptionGlyph.Info ->
+                Text("i", color = color, fontSize = 22.sp, fontStyle = FontStyle.Italic, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Serif)
+            OptionGlyph.BackToLive ->
+                Text("LIVE", color = Jc.Recording, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp)
+            else -> Canvas(Modifier.size(20.dp)) { drawGlyph(glyph, color) }
+        }
+    }
+}
+
+/** A controls-row button holding any [content]; at least a transport button's size, wider if the content is. */
+@Composable
+fun OptionButton(
+    caption: String,
+    onClick: () -> Unit,
+    content: @Composable () -> Unit,
+) {
     Surface(
         onClick = onClick,
-        modifier = Modifier.rowCaption(caption).size(width = 50.dp, height = 44.dp),
+        modifier = Modifier.rowCaption(caption).height(44.dp).widthIn(min = 50.dp),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
         colors =
             ClickableSurfaceDefaults.colors(
@@ -123,28 +147,52 @@ fun OptionButton(
         border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(2.dp, Jc.Focus))),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
     ) {
-        val color = LocalContentColor.current
-        Box(Modifier.size(width = 50.dp, height = 44.dp), contentAlignment = Alignment.Center) {
-            when (glyph) {
-                OptionGlyph.Captions ->
-                    // Filled while captions are on, outlined while off.
-                    Box(
-                        Modifier
-                            .background(if (lit) color else Color.Transparent, RoundedCornerShape(3.dp))
-                            .then(if (lit) Modifier else Modifier.border(1.5.dp, color, RoundedCornerShape(3.dp)))
-                            .padding(horizontal = 4.dp, vertical = 1.dp),
-                    ) {
-                        Text("CC", color = if (lit) Jc.Panel2 else color, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp)
-                    }
+        Box(Modifier.height(44.dp).widthIn(min = 50.dp).padding(horizontal = 8.dp), contentAlignment = Alignment.Center) { content() }
+    }
+}
 
-                OptionGlyph.Info ->
-                    Text("i", color = color, fontSize = 22.sp, fontStyle = FontStyle.Italic, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Serif)
+/** Captions on: pink, a colour nothing else on the bar uses (focus is the theme's, red records, amber is commercials). */
+val CaptionsOn = Color(0xFFFF5FA2)
+private val CaptionsOnText = Color(0xFF1A0B14)
 
-                OptionGlyph.BackToLive ->
-                    Text("LIVE", color = Jc.Recording, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp)
+/** "CC": a filled pink badge while captions show, a faded outline while they're off. */
+@Composable
+fun CcBadge(
+    on: Boolean,
+    size: androidx.compose.ui.unit.TextUnit,
+) {
+    val off = Jc.Muted
+    Box(
+        Modifier
+            .background(if (on) CaptionsOn else Color.Transparent, RoundedCornerShape(3.dp))
+            .then(if (on) Modifier else Modifier.border(1.5.dp, off, RoundedCornerShape(3.dp)))
+            .padding(horizontal = 4.dp, vertical = 1.dp),
+    ) {
+        Text("CC", color = if (on) CaptionsOnText else off, fontSize = size, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp, maxLines = 1, softWrap = false)
+    }
+}
 
-                else -> Canvas(Modifier.size(20.dp)) { drawGlyph(glyph, color) }
-            }
+/** The audio format as a two-part badge, like the info bar's: "DD | 5.1", "AAC | 2.0". */
+@Composable
+fun AudioBadge(
+    codec: String,
+    channels: String?,
+    language: String? = null,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        language?.let { Text(it, color = LocalContentColor.current, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false) }
+        val edge = Jc.Muted
+        Row(Modifier.border(1.dp, edge, RoundedCornerShape(4.dp))) {
+            Text(
+                codec,
+                color = Jc.Text,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.background(edge.copy(alpha = 0.35f), RoundedCornerShape(topStart = 4.dp, bottomStart = 4.dp)).padding(horizontal = 4.dp, vertical = 1.dp),
+            )
+            channels?.let { Text(it, color = Jc.Text, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)) }
         }
     }
 }
