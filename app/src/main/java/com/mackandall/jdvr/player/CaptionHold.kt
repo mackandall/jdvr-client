@@ -65,6 +65,12 @@ internal object CaptionHold {
                         handler.post { if (holding) view.subtitleView?.setCues(keep) }
                         return
                     }
+                    // The new source clears again as it gets ready: nothing has played since, so keep it.
+                    if (holding && cueGroup.cues.isEmpty() && !player.isPlaying) {
+                        val keep = last
+                        handler.post { if (holding) view.subtitleView?.setCues(keep) }
+                        return
+                    }
                     // The new source's own caption (or clear) takes over.
                     holding = false
                     handler.removeCallbacks(drop)
