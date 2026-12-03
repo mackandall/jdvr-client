@@ -702,9 +702,9 @@ private fun LiveControls(
             picture = TransportAction(TransportIcon.Picture) { onPicture() },
             multiview = TransportAction(TransportIcon.Multiview) { onMultiview() },
         ) {
-            // Subtitles first: last in the row it could be off the right edge, unseen.
+            // Icon buttons (design B): the focused one's name shows above the row, so all fit.
             SubtitlesButton(player)
-            Button("Info") {
+            OptionButton(OptionGlyph.Info, "Info: programme details and options") {
                 ui.actionsOpen = false
                 ui.infoOpen = true
             }
@@ -713,7 +713,7 @@ private fun LiveControls(
                 ui.favouritesOpen = true
             }
             AudioButton(player)
-            info.fromStart?.let { rec -> Button("From start") { onFromStart(rec) } }
+            info.fromStart?.let { rec -> OptionButton(OptionGlyph.FromStart, "Watch from the start") { onFromStart(rec) } }
         }
     }
     val watchingAt = LocalDateTime.now().minusNanos(offset * 1_000_000)

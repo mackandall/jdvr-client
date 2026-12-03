@@ -518,13 +518,13 @@ fun RecordingPlayerScreen(
                     record = TransportAction(TransportIcon.Record, enabled = rec.buffer != null, active = rec.buffer?.kept == true) { actions.toggleKeep() },
                 ) {
                     if (rec.details != null) {
-                        Button("Info") {
+                        OptionButton(OptionGlyph.Info, "Info: details and options") {
                             controlsOpen = false
                             infoOpen = true
                         }
                     }
                     TrackButtons(player)
-                    if (live != null) Button("Back to live") { onBackToLive(live) }
+                    if (live != null) OptionButton(OptionGlyph.BackToLive, "Back to live") { onBackToLive(live) }
                 }
                 // Editing (paused, users allowed to edit recordings), on its own line.
                 if (edit != null && !player.isPlaying && live == null && !rec.inProgress && com.mackandall.jdvr.ui

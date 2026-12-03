@@ -98,7 +98,7 @@ fun AudioButton(player: Player) {
     val audio = options(player, C.TRACK_TYPE_AUDIO)
     if (audio.size > 1) {
         val current = audio.indexOfFirst { it.selected }
-        Button("Audio: " + (audio.getOrNull(current)?.label ?: "Auto")) {
+        OptionButton(OptionGlyph.Audio, "Audio: " + (audio.getOrNull(current)?.label ?: "Auto") + " · OK to change") {
             val next = audio[(current + 1).mod(audio.size)]
             player.trackSelectionParameters =
                 player.trackSelectionParameters
@@ -116,7 +116,8 @@ fun SubtitlesButton(player: Player) {
     if (text.isNotEmpty()) {
         val disabled = C.TRACK_TYPE_TEXT in player.trackSelectionParameters.disabledTrackTypes
         val current = if (disabled) -1 else text.indexOfFirst { it.selected }
-        Button("Subtitles: " + (text.getOrNull(current)?.label ?: "Off")) {
+        val on = text.getOrNull(current)
+        OptionButton(OptionGlyph.Captions, "Subtitles: " + (on?.label ?: "Off") + " · OK to change", lit = on != null) {
             val nextIndex = current + 1
             val params = player.trackSelectionParameters.buildUpon()
             if (nextIndex >= text.size) {

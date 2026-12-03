@@ -1,6 +1,19 @@
 package com.mackandall.jdvr.player
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.offset
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.BringIntoViewSpec
@@ -81,6 +94,35 @@ fun TransportBar(
     clock: Boolean = true,
     extras: @Composable RowScope.() -> Unit = {},
 ) {
+    // The focused button's name above the row: the buttons are icons (design B), so the row fits.
+    val caption = remember { RowCaption() }
+    var rowLeft by remember { mutableFloatStateOf(0f) }
+    var rowWidth by remember { mutableIntStateOf(0) }
+    var captionWidth by remember { mutableIntStateOf(0) }
+    Box(
+        Modifier.fillMaxWidth().onGloballyPositioned {
+            rowLeft = it.positionInRoot().x
+            rowWidth = it.size.width
+        },
+    ) {
+        caption.text?.let { text ->
+            val x = (caption.centreX - rowLeft - captionWidth / 2f).coerceIn(0f, (rowWidth - captionWidth).coerceAtLeast(0).toFloat())
+            Box(
+                Modifier
+                    .offset { IntOffset(x.roundToInt(), 0) }
+                    .layout { measurable, constraints ->
+                        // Drawn above the row without taking room in the bar.
+                        val placeable = measurable.measure(constraints.copy(minWidth = 0))
+                        layout(placeable.width, 0) { placeable.place(0, -placeable.height - 10.dp.roundToPx()) }
+                    }.onSizeChanged { captionWidth = it.width }
+                    .background(Jc.Ink.copy(alpha = 0.92f), RoundedCornerShape(8.dp))
+                    .border(1.dp, Jc.Focus, RoundedCornerShape(8.dp))
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+            ) {
+                Text(text, color = Jc.Text, fontSize = 14.sp, maxLines = 1, softWrap = false)
+            }
+        }
+    CompositionLocalProvider(LocalRowCaption provides caption) {
     // OK opens the controls on its key-down; its release mustn't press Pause.
     Row(Modifier.fillMaxWidth().ignoreOpeningOk(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         TransportButton(previous)
@@ -95,8 +137,8 @@ fun TransportBar(
         }
         picture?.let { TransportButton(it) }
         multiview?.let { TransportButton(it) }
-        // Too many for the width (Info, Favourites, Audio, Subtitles, From start): they scroll sideways.
-        // Squeezed instead, the last one's label wrapped a letter a line and the bar filled the screen.
+        // Icon buttons now (design B) fit the width; scrolling stays for a row that gets longer still.
+        // Squeezed instead, a long label wrapped a letter a line and the bar filled the screen.
         val margin = with(LocalDensity.current) { 8.dp.toPx() }
         val rowScroll = remember(margin) { WithMargin(margin) }
         CompositionLocalProvider(LocalBringIntoViewSpec provides rowScroll) {
@@ -112,6 +154,8 @@ fun TransportBar(
             // and stretch the bar up the screen.
             Text(LocalDateTime.now().format(NowFormat), color = Jc.Text, fontSize = 16.sp, maxLines = 1, softWrap = false)
         }
+    }
+    }
     }
 }
 
@@ -134,7 +178,7 @@ private fun TransportButton(
 ) {
     Surface(
         onClick = { if (action.enabled) action.onClick() },
-        modifier = modifier.size(width = 50.dp, height = 44.dp),
+        modifier = modifier.rowCaption(action.caption()).size(width = 50.dp, height = 44.dp),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
         colors =
             ClickableSurfaceDefaults.colors(
@@ -153,6 +197,21 @@ private fun TransportButton(
         }
     }
 }
+
+/** The button's name, shown above the row while it has focus. */
+private fun TransportAction.caption(): String =
+    when (icon) {
+        TransportIcon.Previous -> "Previous"
+        TransportIcon.Rewind -> "Rewind"
+        TransportIcon.Stop -> "Stop"
+        TransportIcon.Play -> "Play"
+        TransportIcon.Pause -> "Pause"
+        TransportIcon.Forward -> "Fast forward"
+        TransportIcon.Next -> "Next"
+        TransportIcon.Record -> if (active) "Recording" else "Record"
+        TransportIcon.Picture -> "Picture in picture"
+        TransportIcon.Multiview -> "Multiview"
+    } + if (enabled) "" else " (not now)"
 
 /** Plain shapes, so the icons look the same on every TV (no emoji font). */
 private fun DrawScope.drawIcon(
