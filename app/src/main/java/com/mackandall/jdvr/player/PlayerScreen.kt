@@ -708,7 +708,7 @@ private fun LiveControls(
                 ui.actionsOpen = false
                 ui.infoOpen = true
             }
-            Button("Favourites") {
+            OptionButton(OptionGlyph.Favourites, "Favourites: your channels") {
                 ui.actionsOpen = false
                 ui.favouritesOpen = true
             }
