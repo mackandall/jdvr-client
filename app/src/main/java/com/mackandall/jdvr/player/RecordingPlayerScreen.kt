@@ -53,7 +53,6 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
-import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.ui.PlayerView
 import androidx.tv.material3.Text
 import com.mackandall.jdvr.PlayRecording
@@ -599,7 +598,7 @@ private fun recordingPlayer(
     context: android.content.Context,
     paused: Boolean,
 ): ExoPlayer {
-    val extractors = DefaultExtractorsFactory().setTsExtractorTimestampSearchBytes(8 * 1024 * 1024)
+    val extractors = broadcastExtractors(8 * 1024 * 1024)
     return ExoPlayer
         .Builder(context, renderersFactory(context))
         .setLoadControl(bufferControl())

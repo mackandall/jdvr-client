@@ -702,6 +702,8 @@ private fun LiveControls(
             picture = TransportAction(TransportIcon.Picture) { onPicture() },
             multiview = TransportAction(TransportIcon.Multiview) { onMultiview() },
         ) {
+            // Subtitles first: last in the row it could be off the right edge, unseen.
+            SubtitlesButton(player)
             Button("Info") {
                 ui.actionsOpen = false
                 ui.infoOpen = true
@@ -710,7 +712,7 @@ private fun LiveControls(
                 ui.actionsOpen = false
                 ui.favouritesOpen = true
             }
-            TrackButtons(player)
+            AudioButton(player)
             info.fromStart?.let { rec -> Button("From start") { onFromStart(rec) } }
         }
     }
