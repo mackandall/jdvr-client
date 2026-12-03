@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
@@ -66,7 +67,7 @@ fun applySubtitlePreference(player: ExoPlayer) {
 
 /** Redraws its caller when the player's tracks change (a new channel, a file's tracks once known). */
 @Composable
-private fun TracksWatch(player: Player) {
+private fun tracksVersion(player: Player): Int {
     var version by remember { mutableIntStateOf(0) }
     DisposableEffect(player) {
         val listener =
@@ -74,11 +75,16 @@ private fun TracksWatch(player: Player) {
                 override fun onTracksChanged(tracks: Tracks) {
                     version++
                 }
+
+                override fun onTrackSelectionParametersChanged(parameters: TrackSelectionParameters) {
+                    version++
+                }
             }
         player.addListener(listener)
         onDispose { player.removeListener(listener) }
     }
-    version.let { }
+    // Returned (not read in here) so the caller is the one that redraws when it changes.
+    return version
 }
 
 /**
@@ -94,7 +100,7 @@ fun TrackButtons(player: Player) {
 
 @Composable
 fun AudioButton(player: Player) {
-    TracksWatch(player)
+    tracksVersion(player).let { }
     val audio = options(player, C.TRACK_TYPE_AUDIO)
     if (audio.size > 1) {
         val current = audio.indexOfFirst { it.selected }
@@ -111,7 +117,7 @@ fun AudioButton(player: Player) {
 
 @Composable
 fun SubtitlesButton(player: Player) {
-    TracksWatch(player)
+    tracksVersion(player).let { }
     val text = options(player, C.TRACK_TYPE_TEXT)
     if (text.isNotEmpty()) {
         val disabled = C.TRACK_TYPE_TEXT in player.trackSelectionParameters.disabledTrackTypes
