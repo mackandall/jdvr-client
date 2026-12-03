@@ -79,6 +79,7 @@ fun TsTestScreen(
                             val f = g.getTrackFormat(0)
                             "${if (g.isSelected) "▶" else "·"} ${f.sampleMimeType} ${f.language ?: ""} ${f.label ?: ""}"
                         }
+                    android.util.Log.i("JdvrTsTest", "tracks:\n$tracks")
                     info = tracks + "\n" + cues
                 }
 
