@@ -767,13 +767,25 @@ internal fun LivePictureView(
                 setKeepContentOnPlayerReset(true)
                 if (fill) resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                 this.player = player
+                // Pausing moves to the rewind copy: keep the caption up through it.
+                tag = CaptionHold.attach(this, player)
             }
         },
         update = {
-            if (it.player !== player) it.player = player
+            if (it.player !== player) {
+                @Suppress("UNCHECKED_CAST")
+                (it.tag as? () -> Unit)?.invoke()
+                it.player = player
+                it.tag = CaptionHold.attach(it, player)
+            }
             it.keepScreenOn = awake
         },
-        onRelease = { it.player = null },
+        onRelease = {
+            @Suppress("UNCHECKED_CAST")
+            (it.tag as? () -> Unit)?.invoke()
+            it.tag = null
+            it.player = null
+        },
         modifier = modifier,
     )
 }

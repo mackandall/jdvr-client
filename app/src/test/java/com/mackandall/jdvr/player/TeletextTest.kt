@@ -49,6 +49,8 @@ class TeletextTest {
                 ts.pes(pid) { payload, size, ptsUs ->
                     for (u in decoder.feed(payload, size, ptsUs)) {
                         lateMs = maxOf(lateMs, (ptsUs - u.timeUs) / 1000)
+                        // TELETEXT_TIMES: each update with its time on the stream's clock, for checking against the audio.
+                        if (System.getenv("TELETEXT_TIMES") != null) println("TT\t$name\t0x${pid.toString(16)}\t${u.timeUs / 1e6}\t" + u.rows.joinToString(" / ") { it.text })
                         shown += u.rows.joinToString("  /  ") { r -> "[r${r.row}${if (r.doubleHeight) " dh" else ""}] " + r.runs.joinToString("") { "{${it.colour}}${it.text}" } }
                     }
                 }

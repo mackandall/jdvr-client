@@ -430,7 +430,10 @@ internal class LiveStream(
             swapJob =
                 scope.launch {
                     delay(12_000)
-                    if (pausedAt != null && !onHls) switchToHls(hlsPositionOf(at), play = false)
+                    if (pausedAt != null && !onHls) {
+                        CaptionHold.across(player)
+                        switchToHls(hlsPositionOf(at), play = false)
+                    }
                 }
         }
     }
