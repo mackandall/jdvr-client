@@ -122,6 +122,8 @@ class MainActivity : ComponentActivity() {
     // (recorded files, no tuners: see JdvrDecodeTest/server/mv-standin.py).
     private fun testHooks(intent: android.content.Intent?) {
         if (!BuildConfig.DEBUG) return
+        // `--es tsTest http://host/file.ts`: play a raw TS with subtitles on (Teletext and caption tests).
+        intent?.getStringExtra("tsTest")?.let { com.mackandall.jdvr.player.TsTest.url = it }
         intent?.getStringExtra("mvTest")?.let {
             com.mackandall.jdvr.player.Multiview.pendingTest = it to intent.getIntExtra("mvCount", 4)
         }
@@ -719,6 +721,9 @@ fun AppRoot(
                 com.mackandall.jdvr.player.Multiview.startTest(appContext, base, all.take(count.coerceIn(1, 4)))
             }
             com.mackandall.jdvr.player.Multiview.pendingTest = null
+        }
+        com.mackandall.jdvr.player.TsTest.url?.let { url ->
+            com.mackandall.jdvr.player.TsTestScreen(url) { com.mackandall.jdvr.player.TsTest.url = null }
         }
         if (com.mackandall.jdvr.player.Multiview.active) {
             com.mackandall.jdvr.player.MultiviewScreen(
