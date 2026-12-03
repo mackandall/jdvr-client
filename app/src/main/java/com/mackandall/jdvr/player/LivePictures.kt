@@ -21,7 +21,6 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
-import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.mackandall.jdvr.data.Channel
@@ -60,7 +59,7 @@ internal fun livePlayer(
     readTimeoutSec: Long? = null,
 ): ExoPlayer {
     val client = readTimeoutSec?.let { Jdvr.http.newBuilder().readTimeout(it, java.util.concurrent.TimeUnit.SECONDS).build() } ?: Jdvr.http
-    val extractors = DefaultExtractorsFactory().setTsExtractorTimestampSearchBytes(TS_SEARCH_BYTES)
+    val extractors = broadcastExtractors(TS_SEARCH_BYTES)
     return ExoPlayer
         .Builder(context, renderersFactory(context))
         .apply {

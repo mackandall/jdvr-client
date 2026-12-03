@@ -64,14 +64,9 @@ fun applySubtitlePreference(player: ExoPlayer) {
             .build()
 }
 
-/**
- * Audio and Subtitles buttons for a player's controls row, each shown only when there's a choice
- * (more than one audio track; any subtitle or caption track). OK steps to the next option;
- * subtitles go Off → each track → Off.
- */
+/** Redraws its caller when the player's tracks change (a new channel, a file's tracks once known). */
 @Composable
-fun TrackButtons(player: Player) {
-    // Redraw when the tracks change (a new channel, a file's tracks once known).
+private fun TracksWatch(player: Player) {
     var version by remember { mutableIntStateOf(0) }
     DisposableEffect(player) {
         val listener =
@@ -84,7 +79,22 @@ fun TrackButtons(player: Player) {
         onDispose { player.removeListener(listener) }
     }
     version.let { }
+}
 
+/**
+ * Audio and Subtitles buttons for a player's controls row, each shown only when there's a choice
+ * (more than one audio track; any subtitle or caption track). OK steps to the next option;
+ * subtitles go Off → each track → Off. Subtitles first: last in a long row it was off screen.
+ */
+@Composable
+fun TrackButtons(player: Player) {
+    SubtitlesButton(player)
+    AudioButton(player)
+}
+
+@Composable
+fun AudioButton(player: Player) {
+    TracksWatch(player)
     val audio = options(player, C.TRACK_TYPE_AUDIO)
     if (audio.size > 1) {
         val current = audio.indexOfFirst { it.selected }
@@ -97,7 +107,11 @@ fun TrackButtons(player: Player) {
                     .build()
         }
     }
+}
 
+@Composable
+fun SubtitlesButton(player: Player) {
+    TracksWatch(player)
     val text = options(player, C.TRACK_TYPE_TEXT)
     if (text.isNotEmpty()) {
         val disabled = C.TRACK_TYPE_TEXT in player.trackSelectionParameters.disabledTrackTypes
