@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -859,15 +860,18 @@ private fun SlimBar(
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             (did ?: pausedAt?.let { "❚❚  Paused at " + LocalDateTime.ofInstant(it, ZoneId.systemDefault()).time() })?.let {
-                Text(
-                    it,
-                    color = if (did != null) Jc.Focus else Jc.Text,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    softWrap = false,
-                    modifier = Modifier.background(Jc.Panel2, RoundedCornerShape(6.dp)).padding(horizontal = 10.dp, vertical = 3.dp),
-                )
+                // As wide as the paused note, whichever note shows: a rewind or skip while paused doesn't shift the title.
+                Box(Modifier.background(Jc.Panel2, RoundedCornerShape(6.dp)).padding(horizontal = 10.dp, vertical = 3.dp), contentAlignment = Alignment.Center) {
+                    Text("❚❚  Paused at 12:00 AM", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, modifier = Modifier.alpha(0f))
+                    Text(
+                        it,
+                        color = if (did != null) Jc.Focus else Jc.Text,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
             }
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(channel?.number ?: "", color = Jc.Muted, fontSize = 14.sp, maxLines = 1, softWrap = false)

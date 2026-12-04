@@ -110,7 +110,12 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         testHooks(intent)
-        setContent { JdvrTheme { AppShell() } }
+        setContent {
+            JdvrTheme {
+                com.mackandall.jdvr.player.SpeakerKeepAlive()
+                AppShell()
+            }
+        }
     }
 
     override fun onNewIntent(intent: android.content.Intent) {
