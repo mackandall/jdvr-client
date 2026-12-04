@@ -50,9 +50,6 @@ data class OverrunMarksData(
     /** Recordings on this channel still running past their listed end into extra time (the row's red strip). */
     fun tails(channelId: String) = recordings.filter { it.channelId == channelId && it.tailUntil != null }
 
-    /** The recording on this channel that still takes the channel at [at], past its own listed end. */
-    fun tailAt(channelId: String, at: LocalDateTime) =
-        tails(channelId).firstOrNull { r -> r.listedEnd?.let { !at.isBefore(it) } == true && at.isBefore(r.tailUntil) }
 }
 
 @Serializable
