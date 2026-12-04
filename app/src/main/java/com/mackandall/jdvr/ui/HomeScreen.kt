@@ -570,24 +570,6 @@ private fun PosterCard(
 }
 
 @Composable
-private fun HomeChip(
-    text: String,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    Surface(
-        onClick = onClick,
-        modifier = modifier,
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
-        colors = ClickableSurfaceDefaults.colors(containerColor = homePanel(), focusedContainerColor = Jc.FocusFill, contentColor = Jc.Text, focusedContentColor = Jc.Text),
-        border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(2.dp, Jc.Focus))),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.03f),
-    ) {
-        Text(text, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp))
-    }
-}
-
-@Composable
 private fun LiveCard(
     channel: Channel?,
     fromStart: UUID?,
@@ -662,31 +644,6 @@ private fun NoLiveTvCard(
         // on its Watch live button went with it, so it comes here.
         LaunchedEffect(Unit) {
             entry.focusSoon()
-        }
-    }
-}
-
-@Composable
-private fun SmallRow(
-    title: String,
-    detail: String,
-    dot: Boolean,
-    onClick: () -> Unit,
-) {
-    Surface(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(9.dp)),
-        colors = ClickableSurfaceDefaults.colors(containerColor = homePanel2(), focusedContainerColor = Jc.FocusFill, contentColor = Jc.Text, focusedContentColor = Jc.Text),
-        border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(2.dp, Jc.Focus))),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
-    ) {
-        Row(Modifier.padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (dot) Box(Modifier.width(9.dp).height(9.dp).background(Jc.Recording, RoundedCornerShape(50)))
-            Column {
-                Text(title, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(detail, color = Jc.Muted, fontSize = 12.sp, maxLines = 1)
-            }
         }
     }
 }

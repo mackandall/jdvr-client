@@ -136,10 +136,6 @@ object Jdvr {
         session.recentAddresses = session.recentAddresses.filterNot { it.url == url }
     }
 
-    fun forgetAllAddresses() {
-        session.recentAddresses = emptyList()
-    }
-
     private fun apply(s: SavedServer) {
         // The one being left keeps its last and recent channels for when it's picked again.
         val list = session.servers.map { if (isCurrent(it)) it.copy(lastChannelId = session.lastChannelId, recentChannels = session.recentChannels) else it }

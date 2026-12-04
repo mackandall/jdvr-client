@@ -70,11 +70,6 @@ import java.util.UUID
 
 private const val PAGE = 120
 
-private fun clockOf(ms: Long): String {
-    val m = ms / 60_000
-    return if (m >= 60) "${m / 60} h ${m % 60} min" else "$m min"
-}
-
 /** Where [ItemDetails.location] says a file is in the live recordings folder. */
 const val LIVE_FOLDER = "Live recordings folder"
 
