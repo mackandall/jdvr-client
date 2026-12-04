@@ -362,6 +362,12 @@ fun SettingsScreen(
             selected = if (prefs.subtitles == Prefs.ON) Prefs.ON else Prefs.OFF,
         ) { prefs.changeSubtitles(it) }
         Options(
+            label = "Teletext colours",
+            help = "Teletext subtitles (Australia, Europe) can put each speaker in a colour; yellow and green are hard to read on a bright picture. White shows every line white on a black box.",
+            options = listOf(Opt(false, "White"), Opt(true, "Broadcast colours")),
+            selected = prefs.teletextColours,
+        ) { prefs.changeTeletextColours(it) }
+        Options(
             label = "Info box at the top",
             help = "While live TV, a recording, a show or a movie plays: what it is, when it aired, and what's next, at the top whenever the info bar shows. The player's Info button opens the full details either way.",
             options = listOf(Opt(true, "On"), Opt(false, "Off")),
