@@ -1,7 +1,8 @@
-# JDVR — a Jellyfin DVR client for Android TV
+# JDVR — a DVR client for Android TV (Jellyfin and NextPVR)
 
-A TV client for Jellyfin's live TV and DVR: live TV and a guide first, recordings next. It works
-with any Jellyfin server (10.11 or 12), and does more with a few optional server plugins (below).
+A TV client for live TV and DVR: live TV and a guide first, recordings next. It works with any
+Jellyfin server (10.11 or 12), where it does more with a few optional server plugins (below), and
+with NextPVR (see [NextPVR](#nextpvr)).
 
 **Experimental:** used every day on one household's server, but young. Expect rough edges, and
 please open an issue when something breaks.
@@ -15,15 +16,16 @@ an app store: install the APK yourself.
    to install apps when it asks (Settings › Apps › Special app access › Install unknown apps).
 2. In Downloader, open
    `https://github.com/mackandall/jdvr-client/releases/latest/download/jdvr.apk` and install.
-3. Open JDVR: it finds Jellyfin servers on your network, or type the address. Sign in with Quick
-   Connect (approve the code in the Jellyfin web client) or a password.
+3. Open JDVR: it finds Jellyfin and NextPVR servers on your network, or type the address. Sign in
+   to Jellyfin with Quick Connect (approve the code in the Jellyfin web client) or a password, and
+   to NextPVR with its PIN.
 
 To update, do step 2 again: the same address always gives the latest version, and it installs
 over the old one without signing you out. From a computer instead: `adb install -r jdvr.apk`.
 Each [release](https://github.com/mackandall/jdvr-client/releases) lists what changed and the
 APK's SHA-256.
 
-## Works best with
+## Works best with (Jellyfin)
 
 All optional: without one, JDVR falls back to Jellyfin's own features or says what's missing.
 **Settings › Server features** in the app shows which ones your server has. The JellyDVR plugins
@@ -46,6 +48,13 @@ repository, below.)
 | JellyDVR Space | Move to archive…, keeping the recordings drive from filling up | [repo](https://github.com/mackandall/jellyfin-plugin-jellydvr-space) |
 | XMLTV Guide Cleaner | Cleaner movie titles in the guide (for guides that put the year in the title) | [repo](https://github.com/mackandall/jellyfin-plugin-xmltv-cleaner) |
 
+## NextPVR
+
+JDVR signs in to a NextPVR server with its PIN and offers the same guide, live TV, recordings and
+recording rules. The Jellyfin plugins above don't apply; for commercial marks on NextPVR
+recordings, any `.edl` beside a recording is used, and
+[tools/nextpvr-comskip](tools/nextpvr-comskip/README.md) is a scanner that writes them.
+
 ## What's in it
 
 - Kotlin, Compose for TV, Media3, Jellyfin SDK. No DI framework.
@@ -57,7 +66,20 @@ repository, below.)
 
 ## Screenshots
 
-Taken on a real NextPVR server (over-the-air channels) in the *NextPVR* theme.
+Taken on real servers. Jellyfin, TV shows only, in two of the themes: *Midnight* (the default)
+and *MythTV Blue*.
+
+| | Midnight | MythTV Blue |
+|---|---|---|
+| Home | ![Home, Midnight theme](screenshots/midnight-1-home.jpg) | ![Home, MythTV Blue theme](screenshots/mythtv-1-home.jpg) |
+| Home, a library's row | ![Home library row, Midnight theme](screenshots/midnight-1b-home-rows.jpg) | ![Home library row, MythTV Blue theme](screenshots/mythtv-1b-home-rows.jpg) |
+| Menu | ![Menu, Midnight theme](screenshots/midnight-2-menu.jpg) | ![Menu, MythTV Blue theme](screenshots/mythtv-2-menu.jpg) |
+| Guide | ![Guide, Midnight theme](screenshots/midnight-3-guide.jpg) | ![Guide, MythTV Blue theme](screenshots/mythtv-3-guide.jpg) |
+| TV library | ![TV library, Midnight theme](screenshots/midnight-4-tv-library.jpg) | ![TV library, MythTV Blue theme](screenshots/mythtv-4-tv-library.jpg) |
+| A show's recordings | ![Show episodes, Midnight theme](screenshots/midnight-5-show-episodes.jpg) | ![Show episodes, MythTV Blue theme](screenshots/mythtv-5-show-episodes.jpg) |
+| TV episode details | ![TV details, Midnight theme](screenshots/midnight-6-tv-details.jpg) | ![TV details, MythTV Blue theme](screenshots/mythtv-6-tv-details.jpg) |
+
+NextPVR (over-the-air channels), in the *NextPVR* theme:
 
 | | |
 |---|---|
