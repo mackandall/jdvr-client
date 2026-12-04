@@ -526,9 +526,12 @@ internal fun GuideScreen(
     }
 
     // Back, scrolled down (Settings › Guide › Back in the guide): to the top channel, at what's on now.
+    // Not while a channel plays in the guide's picture: then Back is for that (stop it, or full
+    // screen), and the guide stays on the channel.
     val backRow =
         channels?.indexOfFirst { it.id == (tileFocused ?: focused?.channelId?.takeIf { gridHasFocus }) } ?: -1
-    BackHandler(enabled = Jdvr.prefs.guideBackTop && selected == null && scheduleFor == null && backRow > 0) {
+    val pictureUp = com.mackandall.jdvr.player.LivePictures.main != null
+    BackHandler(enabled = Jdvr.prefs.guideBackTop && selected == null && scheduleFor == null && backRow > 0 && !pictureUp) {
         if (tileFocused != null) {
             focusTile(0, -1)
         } else {
