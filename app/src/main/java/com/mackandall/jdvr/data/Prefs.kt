@@ -159,6 +159,16 @@ class Prefs(
         p.edit().putString("subtitles", v).apply()
     }
 
+    /** Teletext subtitles (Australia, Europe): white on a black box (false), or each line in the colour broadcast (true). */
+    var teletextColours by mutableStateOf(p.getBoolean("teletextColours", false).also { com.mackandall.jdvr.player.TeletextStyle.colours = it })
+        private set
+
+    fun changeTeletextColours(v: Boolean) {
+        teletextColours = v
+        com.mackandall.jdvr.player.TeletextStyle.colours = v
+        p.edit().putBoolean("teletextColours", v).apply()
+    }
+
     /** The guide's background: the picture of the programme the cursor rests on, after this many seconds (0: off). */
     var guideArtSeconds by mutableStateOf(p.getInt("guideArtSeconds", 3))
         private set

@@ -2,6 +2,7 @@ package com.mackandall.jdvr.player
 
 import android.text.SpannableStringBuilder
 import android.text.Spanned
+import android.text.style.BackgroundColorSpan
 import android.text.style.ForegroundColorSpan
 import androidx.annotation.OptIn
 import androidx.media3.common.C
@@ -44,6 +45,11 @@ class TeletextPayloadReaderFactory(
 }
 
 @OptIn(UnstableApi::class)
+/** Settings › Playback › Teletext colours: false (the default) draws every line white on a black box. */
+internal object TeletextStyle {
+    @Volatile var colours = false
+}
+
 private class TeletextReader(
     private val pages: List<TeletextPage>,
 ) : ElementaryStreamReader {
@@ -122,11 +128,16 @@ private class TeletextReader(
             val text = SpannableStringBuilder()
             block.forEachIndexed { i, row ->
                 if (i > 0) text.append('\n')
+                val rowFrom = text.length
                 for (run in row.runs) {
                     val from = text.length
                     text.append(run.text)
-                    COLOURS[run.colour]?.let { text.setSpan(ForegroundColorSpan(it), from, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
+                    if (TeletextStyle.colours) {
+                        COLOURS[run.colour]?.let { text.setSpan(ForegroundColorSpan(it), from, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
+                    }
                 }
+                // Teletext subtitles sit in a black box: readable on a white picture, whatever the TV's caption style.
+                if (text.length > rowFrom) text.setSpan(BackgroundColorSpan(0xFF000000.toInt()), rowFrom, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
             val bottom = block.last().let { it.row + if (it.doubleHeight) 2 else 1 }
             Cue
