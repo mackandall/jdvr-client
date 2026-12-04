@@ -77,9 +77,13 @@ internal fun livePlayer(
             }
         }
         .setMediaSourceFactory(
-            DefaultMediaSourceFactory(OkHttpDataSource.Factory(client), extractors)
+            DefaultMediaSourceFactory(GrowingFileDataSource.Factory(OkHttpDataSource.Factory(client)), extractors)
                 .setLoadErrorHandlingPolicy(NoRetryOnServerError),
-        ).build()
+        )
+        // A growing file plays on past the length it was opened at, on purpose: Media3 1.11 took
+        // that for a stuck player after 60 s and stopped it with an error (2026-11-18).
+        .setStuckPlayingNotEndingTimeoutMs(Int.MAX_VALUE)
+        .build()
         .apply {
             playWhenReady = true
             applySubtitlePreference(this)
@@ -122,6 +126,10 @@ internal class MainPicture(
             override fun onRenderedFirstFrame() {
                 stream.tuning = false
             }
+
+            override fun onPlaybackStateChanged(state: Int) {
+                if (state == Player.STATE_ENDED) stream.copyEnded()
+            }
         }
     private val logger = playerLog("live", player)
 
@@ -142,6 +150,8 @@ internal class MainPicture(
                     forgive.cancel()
                     if (!closed) {
                         s.stopPlaying(started)
+                        // A new channel: the old one's stream is let go (a retry keeps it held).
+                        if (stream !== s) Jdvr.backend.holdLive(false)
                     }
                 }
             }
@@ -176,6 +186,7 @@ internal class MainPicture(
         closed = true
         scope.cancel()
         job?.let { stream.stopPlaying(it) }
+        Jdvr.backend.holdLive(false)
         if (free) {
             Jdvr.backend.stopBuffering(channelId)
         }
@@ -278,7 +289,10 @@ internal class ExtraPicture(
             }
 
             override fun onPlaybackStateChanged(s: Int) {
-                if (live != null) return
+                live?.let { stream ->
+                    if (s == Player.STATE_ENDED) stream.copyEnded()
+                    return
+                }
                 val src = source as? PictureSource.Recording ?: return
                 if (s == Player.STATE_READY) {
                     player.duration.takeIf { it != C.TIME_UNSET }?.let { d ->

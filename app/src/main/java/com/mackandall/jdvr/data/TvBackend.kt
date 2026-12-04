@@ -27,6 +27,25 @@ interface TvBackend :
     /** The channel groups to pick from, all channels first; empty where there's no choice. */
     suspend fun channelGroups(): List<String> = emptyList()
 
+    /**
+     * The favourite channels (live TV's favourites bar), with what's on now: Jellyfin's favourite
+     * channels; on NextPVR, which has no favourites of its own, the channel group picked as
+     * favourites (Settings › Live TV). Empty when there are none.
+     */
+    suspend fun favouriteChannels(): List<Channel> = emptyList()
+
+    /**
+     * Whether this app may add and remove favourite channels on the server. NextPVR lets a PIN
+     * sign-in change channel groups only when its config.xml allows it (PinLoginAllowSettings).
+     */
+    suspend fun canChangeFavourites(): Boolean = false
+
+    /** Adds the channel to the favourites, or takes it out. */
+    suspend fun setFavouriteChannel(
+        channelId: UUID,
+        favourite: Boolean,
+    ) {}
+
     suspend fun programs(
         channelIds: List<UUID>,
         from: LocalDateTime,
@@ -39,6 +58,12 @@ interface TvBackend :
         itemId: UUID,
         maxHeight: Int,
     ): String
+
+    /** A picture for a 16:9 box: on NextPVR the show's landscape art, not its poster cropped; elsewhere [imageUrl]. */
+    fun wideImageUrl(
+        itemId: UUID,
+        maxHeight: Int,
+    ): String = imageUrl(itemId, maxHeight)
 
     suspend fun record(
         programId: UUID,
@@ -84,6 +109,34 @@ interface TvBackend :
 
     /** Request the HLS playlist once, so the server starts the remux now (from tune-in). */
     suspend fun warmHls(url: String)
+
+    /**
+     * Where pause and rewind go for [p], asked once its stream plays: Jellyfin's HLS copy, or
+     * NextPVR's live buffer file (only known once the tuner is writing it), never [notThis] (the
+     * one before a fresh start).
+     */
+    suspend fun liveCopyUrl(
+        p: LivePlayback,
+        notThis: String? = null,
+    ): String? = p.hlsUrl
+
+    /**
+     * The copy is a file that only grows (NextPVR): opened at its size then, so playing reaches
+     * that end and it's opened again; how far behind live is the time since tune-in less the position.
+     */
+    val liveCopyIsFile: Boolean get() = false
+
+    /** The copy's URL to open now (a growing file: pinned to its size at this moment). */
+    fun liveCopyOpenUrl(url: String): String = url
+
+    /** For a [liveCopyOpenUrl] still growing: the plain file, to read on past the size it was opened at. */
+    fun liveCopyGrowingUrl(url: String): String? = null
+
+    /**
+     * On: the player is about to leave the live stream for the copy, and the stream must stay
+     * open meanwhile (NextPVR drops the tuner and its buffer once it closes). Off: let it go.
+     */
+    fun holdLive(on: Boolean) = Unit
 
     suspend fun startItem(itemId: UUID): ItemPlayback
 
@@ -182,6 +235,11 @@ interface TvBackend :
         itemId: String,
         maxHeight: Int,
     ): String?
+
+    fun wideImageUrl(
+        itemId: String,
+        maxHeight: Int,
+    ): String? = imageUrl(itemId, maxHeight)
 
     /** An item's image of a given kind ("Primary", "Thumb", "Backdrop"); null when the server can't say. */
     fun imageUrl(

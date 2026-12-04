@@ -81,6 +81,7 @@ object MultiviewServer {
     /** Null when the plugin isn't there (or is too old to have Multiview). */
     suspend fun capability(check: Boolean = false): MultiviewCapability? {
         if (testBase != null) return json.decodeFromString(MultiviewCapability.serializer(), test("GET", "/JellyDvrLive/Multiview/Capability").second)
+        if (Jdvr.isNextPvr) return null
         return PluginClient { Jdvr.api ?: error("Not signed in") }.call(HttpMethod.GET, "/JellyDvrLive/Multiview/Capability", if (check) mapOf("check" to true) else emptyMap())
     }
 

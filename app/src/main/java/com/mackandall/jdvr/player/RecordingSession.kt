@@ -86,6 +86,17 @@ internal class RecordingSession(
             }
         }
 
+    /** Opens it again (longer, while it's still being made) and goes on from [atMs]. */
+    fun reopen(atMs: Long) {
+        MainScope().launch {
+            attempt { Jdvr.backend.startItem(itemId) }?.let { p ->
+                player.setMediaItem(mediaItemOf(p), atMs)
+                player.prepare()
+                player.play()
+            }
+        }
+    }
+
     /** Where it stopped, reported in the background, so leaving the player never waits on the server. */
     fun reportStopped(positionMs: Long) {
         opened?.let { p -> MainScope().launch { attempt { Jdvr.backend.reportItem(p, positionMs, paused = true, event = "stop") } } }

@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
 import com.mackandall.jdvr.data.Jdvr
+import com.mackandall.jdvr.data.NextPvrBackend
 import com.mackandall.jdvr.data.RecentAddress
 import com.mackandall.jdvr.data.SavedServer
 import com.mackandall.jdvr.data.attemptQuietly
@@ -61,19 +62,22 @@ import timber.log.Timber
 
 /**
  * Sign in. The server: the last one signed in to, or one found on the network (Jellyfin answers a
- * local broadcast), or typed: a bare address will do, http:// and the usual port (8096) are tried.
- * Then Quick Connect: the TV shows a code to approve from the web client (Profile > Quick Connect),
- * so nobody types a password with a remote; username and password as a fallback.
+ * local broadcast; NextPVR is found by a sweep of the home network), or typed: a bare address will
+ * do, http:// and the usual port (8096 Jellyfin, 8866 NextPVR) are tried. Jellyfin then signs in by
+ * Quick Connect: the TV shows a code to approve from the web client (Profile > Quick Connect), so
+ * nobody types a password with a remote; username and password as a fallback. NextPVR takes its PIN.
  */
 @Composable
 fun LoginScreen(
     onSignedIn: () -> Unit,
     // Switching from a server still signed in to: Back returns to it.
     onCancel: (() -> Unit)? = null,
+    // Why this shows instead of the app (the server in use didn't let JDVR in).
+    notice: String? = null,
 ) {
-    var server by remember { mutableStateOf(if (onCancel != null || Jdvr.session.otherBackend) "" else Jdvr.session.serverUrl ?: "") }
+    var server by remember { mutableStateOf(if (onCancel != null || notice != null) "" else Jdvr.session.serverUrl ?: "") }
     // Servers signed in to before: one press goes back to one (not the one in use).
-    var saved by remember { mutableStateOf(Jdvr.servers.filter { it.backend == "jellyfin" }.filterNot { onCancel != null && Jdvr.isCurrent(it) }) }
+    var saved by remember { mutableStateOf(Jdvr.servers.filterNot { onCancel != null && Jdvr.isCurrent(it) }) }
     val confirmForget = rememberConfirm<SavedServer>()
     // Addresses typed or picked before (signed in to or not): one press fills the address in. Not
     // the ones on the list above, nor the server in use when switching.
@@ -98,6 +102,9 @@ fun LoginScreen(
     var base by remember { mutableStateOf<String?>(null) }
     var serverName by remember { mutableStateOf<String?>(null) }
     var serverChecked by remember { mutableStateOf(false) }
+    // A NextPVR server at the address (it signs in with its PIN instead).
+    var nextPvr by remember { mutableStateOf(false) }
+    var pin by remember { mutableStateOf("") }
     var armedInsecure by remember { mutableStateOf(false) }
     var user by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
@@ -112,8 +119,8 @@ fun LoginScreen(
         onSignedIn()
     }
 
-    // Look for servers on the network. With an empty address and just one found, it's filled in;
-    // with more, they're listed to pick from.
+    // Look for servers on the network, Jellyfin and NextPVR at once. With an empty address and
+    // just one found, it's filled in; with more, they're listed to pick from.
     LaunchedEffect(search) {
         searching = true
         coroutineScope {
@@ -133,22 +140,29 @@ fun LoginScreen(
                     Timber.w(e, "Jellyfin discovery failed")
                 }
             }
+            launch {
+                val servers = runCatching { NextPvrBackend.findOnNetwork() }.onFailure { if (it is CancellationException) throw it }.getOrDefault(emptyList())
+                servers.forEach { address ->
+                    if (found.none { it.address == address }) found = found + FoundServer("NextPVR", address.removePrefix("http://").substringBefore(':'), address)
+                }
+            }
         }
         // Not when switching: there the list is the choice.
         if (onCancel == null) found.filter { it.isNew() }.singleOrNull()?.let { if (server.isBlank()) server = it.address }
         searching = false
     }
 
-    // Who answers at the address: Jellyfin as typed, or on 8096.
+    // Who answers at the address: Jellyfin as typed, or on 8096; then NextPVR as typed, or on 8866.
     LaunchedEffect(server) {
         base = null
         serverName = null
         serverChecked = false
+        nextPvr = false
         armedInsecure = false
         val candidates = serverCandidates(server)
         if (candidates.isEmpty()) return@LaunchedEffect
         delay(400)
-        for (c in candidates) {
+        for (c in candidates.filter { !it.endsWith(":8866") }) {
             serverName =
                 attemptQuietly {
                     val api = Jdvr.jellyfin.createApi(baseUrl = c)
@@ -165,15 +179,26 @@ fun LoginScreen(
                 break
             }
         }
+        if (serverName == null) {
+            for (c in candidates.filter { !it.endsWith(":8096") }) {
+                if (withContext(Dispatchers.IO) { NextPvrBackend.answers(c) }) {
+                    base = c
+                    nextPvr = true
+                    Jdvr.rememberAddress(c, "NextPVR")
+                    break
+                }
+            }
+        }
         serverChecked = true
     }
 
     // Quick Connect: ask for a code, then poll until someone approves it. A code asked for in the
     // last few minutes is kept (the screen can be rebuilt, e.g. when the app is opened again from
     // the home screen), so the one someone is typing in the web client stays the one shown.
-    LaunchedEffect(base, attempt, usePassword, serverChecked) {
+    LaunchedEffect(base, attempt, usePassword, serverChecked, nextPvr) {
+        if (nextPvr) message = null
         val address = base
-        if (usePassword || address == null || !serverChecked) return@LaunchedEffect
+        if (usePassword || address == null || !serverChecked || nextPvr) return@LaunchedEffect
         code = null
         try {
             val api = Jdvr.jellyfin.createApi(baseUrl = address)
@@ -213,6 +238,7 @@ fun LoginScreen(
             Text("JDVR", color = Jc.Focus, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             Text(
                 when {
+                    nextPvr -> "Sign in to NextPVR"
                     serverName != null -> "Sign in to Jellyfin"
                     onCancel != null -> "Switch server"
                     else -> "Sign in"
@@ -221,6 +247,7 @@ fun LoginScreen(
                 fontSize = 28.sp,
                 fontWeight = FontWeight.SemiBold,
             )
+            notice?.let { Text(it, color = Jc.Amber, fontSize = 15.sp) }
             if (saved.isNotEmpty()) {
                 // The first server has focus from the start, so OK picks it straight away.
                 val firstServer = remember { FocusRequester() }
@@ -228,7 +255,7 @@ fun LoginScreen(
                 Text("Your servers", color = Jc.Muted, fontSize = 14.sp)
                 saved.forEach { s ->
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        val label = "Jellyfin – ${s.name}" + (s.userName?.let { " · $it" } ?: "")
+                        val label = "${if (s.isNextPvr) "NextPVR" else "Jellyfin"} – ${s.name}" + (s.userName?.let { " · $it" } ?: "")
                         val first = saved.first() == s
                         Button(label, primary = first, modifier = if (first) Modifier.focusRequester(firstServer) else Modifier) {
                             if (s.token != null) {
@@ -289,14 +316,15 @@ fun LoginScreen(
             }
             // Which server this is, and a warning for an unencrypted address outside the home network.
             if (server.isBlank()) {
-                Text("Jellyfin address, e.g. 192.168.1.50 (http:// and the usual port are added).", color = Jc.Muted, fontSize = 15.sp)
+                Text("Jellyfin or NextPVR address, e.g. 192.168.1.50 (http:// and the usual port are added).", color = Jc.Muted, fontSize = 15.sp)
             } else if (!serverChecked) {
                 Text("Checking…", color = Jc.Muted, fontSize = 15.sp)
             } else {
                 Text(
                     when {
                         serverName != null -> "Jellyfin: $serverName at $base"
-                        else -> "No Jellyfin server answers at this address."
+                        nextPvr -> "NextPVR at $base"
+                        else -> "No Jellyfin or NextPVR server answers at this address."
                     },
                     color = if (base != null) Jc.Muted else Jc.Amber,
                     fontSize = 15.sp,
@@ -322,7 +350,7 @@ fun LoginScreen(
             if (server.isBlank()) {
                 Text(
                     when {
-                        searching -> "Looking for Jellyfin servers on your network…"
+                        searching -> "Looking for Jellyfin and NextPVR servers on your network…"
 
                         found.isEmpty() -> "No server found on the network. Type its address."
 
@@ -335,6 +363,28 @@ fun LoginScreen(
                     fontSize = 16.sp,
                 )
                 if (!searching) Button("Look again") { search++ }
+            } else if (nextPvr) {
+                Text("Your PIN goes to NextPVR at $target.", color = Jc.Muted, fontSize = 15.sp)
+                Field("PIN", pin, onChange = { pin = it }, keyboard = KeyboardType.NumberPassword, secret = true)
+                Button(if (insecureRemote(target) && !armedInsecure) "Sign in anyway (unencrypted)" else "Sign in", primary = true) {
+                    if (insecureRemote(target) && !armedInsecure) {
+                        armedInsecure = true
+                        return@Button
+                    }
+                    scope.launch {
+                        try {
+                            val address = target
+                            val pinMd5 = NextPvrBackend.md5(pin)
+                            withContext(Dispatchers.IO) { NextPvrBackend.login(address, pinMd5) }
+                            Jdvr.signInNextPvr(address, pinMd5)
+                            onSignedIn()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            message = "Sign-in failed: ${e.message}"
+                        }
+                    }
+                }
             } else if (!usePassword) {
                 if (code != null) {
                     Text("Approve this code from the Jellyfin web client: your profile picture > Quick Connect.", color = Jc.Muted, fontSize = 16.sp)
@@ -388,7 +438,7 @@ fun LoginScreen(
     }
 }
 
-// A server that answered on the network: "Jellyfin", its name, its address.
+// A server that answered on the network: "Jellyfin" or "NextPVR", its name, its address.
 private data class FoundServer(
     val kind: String,
     val name: String,
@@ -397,7 +447,7 @@ private data class FoundServer(
 
 /**
  * The addresses to try for what was typed: http:// added when there's no scheme; with no port (and
- * no path) also Jellyfin's usual port, 8096.
+ * no path) also the usual ports, 8096 for Jellyfin and 8866 for NextPVR.
  */
 internal fun serverCandidates(typed: String): List<String> {
     val t = typed.trim().trimEnd('/')
@@ -406,7 +456,7 @@ internal fun serverCandidates(typed: String): List<String> {
     val rest = url.substringAfter("://")
     if (rest.isEmpty() || rest.contains('/')) return listOf(url)
     val hasPort = if (rest.startsWith("[")) rest.substringAfter(']').startsWith(":") else rest.contains(':')
-    return if (hasPort) listOf(url) else listOf(url, "$url:8096")
+    return if (hasPort) listOf(url) else listOf(url, "$url:8096", "$url:8866")
 }
 
 // The Quick Connect code being shown, kept across a rebuilt screen (see LoginScreen).
@@ -425,12 +475,14 @@ private var pendingCode: PendingQuickConnect? = null
  * screen. Leaving it (Back, ▲▼) ends typing.
  */
 @Composable
-private fun Field(
+internal fun Field(
     label: String,
     value: String,
     onChange: (String) -> Unit,
     keyboard: KeyboardType = KeyboardType.Text,
     secret: Boolean = false,
+    // On the box (not typing): a focus requester, say.
+    modifier: Modifier = Modifier,
 ) {
     var editing by remember { mutableStateOf(false) }
     // Typing ends when the box loses focus, but only once it has had it (it starts unfocused).
@@ -454,7 +506,7 @@ private fun Field(
                     hadFocus = false
                     editing = true
                 },
-                modifier = Modifier.fillMaxWidth().focusRequester(box),
+                modifier = modifier.fillMaxWidth().focusRequester(box),
                 shape =
                     androidx.tv.material3.ClickableSurfaceDefaults
                         .shape(RoundedCornerShape(10.dp)),

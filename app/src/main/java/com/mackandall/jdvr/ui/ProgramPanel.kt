@@ -33,6 +33,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.nativeKeyCode
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.focus.onFocusChanged
@@ -141,6 +142,9 @@ internal fun ProgramPanel(
     // fetched ahead, then brought up to date.
     LaunchedEffect(program.id) { Answers.get(ProgramAsk.panel(program))?.let(::apply) }
 
+    // NextPVR: a keyword rule or a manual recording, started from this programme.
+    var nextPvrRule by remember { mutableStateOf<String?>(null) }
+
     // An action under way: said at once, and further presses wait for it (a slow server otherwise
     // looks like a missed press, and the next OK lands on whatever has focus after it).
     var busy by remember(program.id) { mutableStateOf(false) }
@@ -187,9 +191,39 @@ internal fun ProgramPanel(
     }
 
     if (seriesOptions) {
-        SeriesOptions(programId = program.id, programName = program.name) { msg ->
-            seriesOptions = false
-            if (msg != null) act { msg }
+        if (Jdvr.isNextPvr) {
+            NextPvrSeriesOptions(
+                onDone = { msg ->
+                    seriesOptions = false
+                    if (msg != null) act { msg }
+                },
+                programId = program.id,
+                programName = program.name,
+                channelId = program.channelId,
+                channelName = channel?.name,
+                programStart = program.start,
+            )
+        } else {
+            SeriesOptions(programId = program.id, programName = program.name) { msg ->
+                seriesOptions = false
+                if (msg != null) act { msg }
+            }
+        }
+    }
+
+    when (nextPvrRule) {
+        "keyword" -> {
+            NextPvrKeywordRule(onDone = { msg ->
+                nextPvrRule = null
+                if (msg != null) act { msg }
+            }, keyword = program.name)
+        }
+
+        "manual" -> {
+            NextPvrManualRecording(onDone = { msg ->
+                nextPvrRule = null
+                if (msg != null) act { msg }
+            }, channelId = program.channelId, start = program.start, end = program.end)
         }
     }
 
@@ -365,8 +399,8 @@ internal fun ProgramPanel(
                                     if (p.isOn()) "Recording stopped: what was recorded so far is kept." else "Recording cancelled."
                                 }
                             }
-                            // Start early / end late, and (JellyDVR Space) where this one is stored.
-                            Button("Recording options…", modifier = Modifier.fillMaxWidth()) { recordingOptions = p.timerId?.takeIf { it != PENDING_TIMER } }
+                            // Start early / end late, and (JellyDVR Space) where this one is stored. Jellyfin only.
+                            if (!Jdvr.isNextPvr) Button("Recording options…", modifier = Modifier.fillMaxWidth()) { recordingOptions = p.timerId?.takeIf { it != PENDING_TIMER } }
                             // Sports overruns: put the normal end back, or add time by hand.
                             val om = OverrunMarks.latest
                             val ov = om?.recording(p.id.toString().plainId())
@@ -404,6 +438,7 @@ internal fun ProgramPanel(
                                 }
                             } else {
                                 Button("Record series", modifier = Modifier.fillMaxWidth(), leading = { SeriesDots() }) {
+                                    // Its series options first (Settings › Record series).
                                     if (Jdvr.prefs.seriesOptionsFirst) {
                                         seriesOptions = true
                                         return@Button
@@ -422,13 +457,18 @@ internal fun ProgramPanel(
                         }
                     },
                     right = {
-                        // Every later airing of it, with tuner clashes and commercial-free channels (Episode History).
+                        // Every later airing of it, with tuner clashes and commercial-free channels (Episode
+                        // History); on NextPVR, from its own guide search.
                         // (Until the first answer: where this server's Episode History buttons go.)
                         val ehSoon = !loaded && ProgramAsk.ehAnswers
-                        if (eh != null || ehSoon) {
+                        if (eh != null || ehSoon || Jdvr.isNextPvr) {
                             Button("Other airings", modifier = Modifier.fillMaxWidth()) {
                                 if (onOtherAirings != null) onOtherAirings(p) else airingsHere = true
                             }
+                        }
+                        if (Jdvr.isNextPvr && rights.record) {
+                            Button("Keyword rule", modifier = Modifier.fillMaxWidth()) { nextPvrRule = "keyword" }
+                            Button("Manual recording", modifier = Modifier.fillMaxWidth()) { nextPvrRule = "manual" }
                         }
                         if (airingsHere) {
                             AiringsDialog(programId = p.id, onNote = { msg -> if (onActed != null) onActed(msg) }, onDismiss = { airingsHere = false })
@@ -555,7 +595,20 @@ internal fun androidx.compose.foundation.layout.BoxScope.ProgramActionsHost(
             ) { content() }
         }
     } else {
-        Box(Modifier.align(Alignment.CenterEnd).fillMaxHeight().background(Jc.Sheet)) { content() }
+        // Back closes it in one press: Compose's own Back on the focused button only moved focus out
+        // first, leaving the panel up with nothing focused. Its pop-ups (series options, rules, other
+        // airings) are dialogs, their own windows, so their Back never comes this way.
+        Box(
+            Modifier
+                .align(Alignment.CenterEnd)
+                .fillMaxHeight()
+                .background(Jc.Sheet)
+                .onPreviewKeyEvent { e ->
+                    if (e.key.nativeKeyCode != android.view.KeyEvent.KEYCODE_BACK) return@onPreviewKeyEvent false
+                    if (e.type == androidx.compose.ui.input.key.KeyEventType.KeyUp) onDismiss()
+                    true
+                },
+        ) { content() }
     }
 }
 

@@ -109,7 +109,8 @@ fun RecordedShowsScreen(
     val byDate = (visit?.view ?: Jdvr.prefs.recordingsView) == Prefs.BY_DATE && !noDateList
     val unwatchedOnly = visit?.unwatched == true
 
-    val filter = visit?.filter ?: Jdvr.prefs.recordingsFilter
+    // NextPVR has no archive: always its recordings (whatever was picked on a Jellyfin server).
+    val filter = if (Jdvr.isNextPvr) Prefs.CURRENT else visit?.filter ?: Jdvr.prefs.recordingsFilter
     // A move to the archive finished: the recording now lives elsewhere.
     val movesFinished by MoveWatcher.finished.collectAsState()
     LaunchedEffect(filter, reloadCards, movesFinished) {
@@ -215,7 +216,8 @@ fun RecordedShowsScreen(
             ),
         )
     } else {
-        // The other themes: the focused show's picture at the top right, once focus rests on a card.
+        // The other themes: the focused show's picture at the top right (a NextPVR show's from its
+        // newest recording), once focus rests on a card.
         var artCard by remember { mutableStateOf<RecordingCard?>(null) }
         LaunchedEffect(focusedCard, cards) {
             if (artCard != null) kotlinx.coroutines.delay(300)
@@ -232,6 +234,8 @@ fun RecordedShowsScreen(
                     (
                         if (plain) {
                             "Jellyfin's recordings · newest first"
+                        } else if (Jdvr.isNextPvr) {
+                            "NextPVR's recordings · newest first"
                         } else {
                             when (filter) {
                                 Prefs.ARCHIVED -> "Moved to the archive · newest first"
@@ -253,7 +257,7 @@ fun RecordedShowsScreen(
                 }
             }
             // Live folder → Archive → Both (Episode History's; not on a plain server).
-            if (!plain) {
+            if (!plain && !Jdvr.isNextPvr) {
                 Button(
                     when (filter) {
                         Prefs.ARCHIVED -> "Showing: Archive"

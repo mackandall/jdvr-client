@@ -40,15 +40,27 @@ object Jdvr {
     // Made afresh for each server (it keeps a few answers).
     private var jellyfinBackendMade: JellyfinBackend? = null
     private val jellyfinBackend: JellyfinBackend get() = jellyfinBackendMade ?: JellyfinBackend().also { jellyfinBackendMade = it }
+    private var nextPvr: NextPvrBackend? = null
 
-    /** The signed-in server's calls. */
-    val backend: TvBackend get() = jellyfinBackend
+    /** The signed-in server's calls: Jellyfin's, or NextPVR's. */
+    val backend: TvBackend get() = nextPvr ?: jellyfinBackend
+
+    val isNextPvr: Boolean get() = nextPvr != null
+
+    /** NextPVR's own calls (series options), when signed in to one. */
+    val nextPvrBackend: NextPvrBackend? get() = nextPvr
 
     fun init(context: Context) {
         appContext = context.applicationContext
         session = Session(appContext)
         prefs = Prefs(appContext)
-        http = OkHttpClient.Builder().build()
+        http =
+            OkHttpClient
+                .Builder()
+                .addInterceptor(NextPvrBackend.snapshotLength)
+                .addInterceptor(NextPvrBackend.LiveHold.interceptor)
+                .addInterceptor(NextPvrBackend.Timeshift.interceptor)
+                .build()
         val factory = OkHttpFactory(http)
         jellyfin =
             createJellyfin {
@@ -60,17 +72,17 @@ object Jdvr {
             }
         val url = session.serverUrl
         val token = session.accessToken
-        // A NextPVR build's sign-in is left alone (not taken for Jellyfin): this one signs in afresh.
-        if (url != null && token != null && !session.otherBackend) {
-            api = jellyfin.createApi(baseUrl = url, accessToken = token)
+        if (url != null && token != null) {
+            if (session.backend == "nextpvr") nextPvr = NextPvrBackend(url, token) else api = jellyfin.createApi(baseUrl = url, accessToken = token)
             // Signed in before servers were remembered: this one is the first on the list.
             if (session.servers.none { isCurrent(it) }) {
-                session.servers = listOf(SavedServer("jellyfin", url, url, session.userId, session.userName, token)) + session.servers
+                val name = if (session.backend == "nextpvr") url.substringAfter("://").substringBefore(':') else url
+                session.servers = listOf(SavedServer(session.backend ?: "jellyfin", url, name, session.userId, session.userName, token)) + session.servers
             }
         }
     }
 
-    val signedIn: Boolean get() = api != null && userId != null
+    val signedIn: Boolean get() = nextPvr != null || (api != null && userId != null)
 
     fun signIn(
         url: String,
@@ -82,26 +94,34 @@ object Jdvr {
         apply(SavedServer("jellyfin", url, serverName ?: url, userId.toString(), userName, token))
     }
 
+    /** A NextPVR server: kept is the md5 of its PIN (encrypted, like a token), to sign in again. */
+    fun signInNextPvr(
+        url: String,
+        pinMd5: String,
+    ) {
+        apply(SavedServer("nextpvr", url, url.substringAfter("://").substringBefore(':'), null, null, pinMd5))
+    }
+
     /** The servers signed in to before, the current one first. */
     val servers: List<SavedServer> get() = session.servers
 
     /** The server and user signed in to now: screens and caches start afresh when it changes. */
-    val serverKey: String get() = "${session.serverUrl}|${session.userId}"
+    val serverKey: String get() = "${session.backend}|${session.serverUrl}|${session.userId}"
 
-    fun isCurrent(s: SavedServer) = s.backend == "jellyfin" && s.url == session.serverUrl && s.userId == session.userId
+    fun isCurrent(s: SavedServer) = s.backend == (session.backend ?: "jellyfin") && s.url == session.serverUrl && s.userId == session.userId
 
     /** Back to a remembered server, signed in with what was kept. */
     fun switchTo(s: SavedServer) {
         if (s.token != null) apply(s)
     }
 
-    /** Takes a server off the list (signing in there again asks for a code), its address too. */
+    /** Takes a server off the list (signing in there again asks for the PIN or a code), its address too. */
     fun forget(s: SavedServer) {
         session.servers = session.servers.filterNot { it.sameAs(s) }
         if (session.servers.none { it.url == s.url }) forgetAddress(s.url)
     }
 
-    /** Addresses that answered as a Jellyfin server, most recent first. */
+    /** Addresses that answered as a Jellyfin or NextPVR server, most recent first. */
     val recentAddresses: List<RecentAddress> get() = session.recentAddresses
 
     /** Remembers an address that answered (the last eight are kept). */
@@ -128,7 +148,14 @@ object Jdvr {
         session.userId = s.userId
         session.userName = s.userName
         session.accessToken = s.token
-        api = jellyfin.createApi(baseUrl = s.url, accessToken = s.token)
+        session.backend = s.backend
+        if (s.isNextPvr) {
+            api = null
+            nextPvr = NextPvrBackend(s.url, s.token!!)
+        } else {
+            nextPvr = null
+            api = jellyfin.createApi(baseUrl = s.url, accessToken = s.token)
+        }
         jellyfinBackendMade = null
     }
 
@@ -137,6 +164,7 @@ object Jdvr {
         session.servers = session.servers.filterNot { isCurrent(it) }
         session.clear()
         api = null
+        nextPvr = null
     }
 
     /** What this TV can play without transcoding (from Jellyfin Android TV, via Wholphin). */

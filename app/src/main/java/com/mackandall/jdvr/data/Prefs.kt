@@ -79,6 +79,33 @@ class Prefs(
     var holdOkSwap by mutableStateOf(p.getBoolean("holdOkSwap", true))
         private set
 
+    /** ▲ over live TV: the next channel ("channel", as before), the favourites bar, or nothing. CH+ always changes channel. */
+    var liveUp by mutableStateOf(p.getString("liveUp", UP_CHANNEL)?.takeIf { it in setOf(UP_CHANNEL, UP_FAVOURITES, UP_NOTHING) } ?: UP_CHANNEL)
+        private set
+
+    fun changeLiveUp(v: String) {
+        liveUp = v
+        p.edit().putString("liveUp", v).apply()
+    }
+
+    /** Live TV: OK pressed twice quickly goes back to the channel watched before (off: OK opens the controls at once). */
+    var okTwiceLast by mutableStateOf(p.getBoolean("okTwiceLast", false))
+        private set
+
+    fun changeOkTwiceLast(v: Boolean) {
+        okTwiceLast = v
+        p.edit().putBoolean("okTwiceLast", v).apply()
+    }
+
+    /** OK on live TV pauses at once; holding it opens the controls. Off: OK opens the controls, as before. */
+    var okPauses by mutableStateOf(p.getBoolean("okPauses", false))
+        private set
+
+    fun changeOkPauses(v: Boolean) {
+        okPauses = v
+        p.edit().putBoolean("okPauses", v).apply()
+    }
+
     /** A faint sound every this many minutes while paused, so a Bluetooth speaker doesn't switch itself off: 0 never. */
     var speakerNudgeMinutes by mutableStateOf(p.getInt("speakerNudgeMinutes", 0))
         private set
@@ -86,6 +113,42 @@ class Prefs(
     fun changeSpeakerNudgeMinutes(v: Int) {
         speakerNudgeMinutes = v
         p.edit().putInt("speakerNudgeMinutes", v).apply()
+    }
+
+    /** How long the screen stays on while playback is paused, in minutes: 0 not at all, [AWAKE_ALWAYS] for as long as it's paused. */
+    var pauseAwakeMinutes by mutableStateOf(p.getInt("pauseAwakeMinutes", 60))
+        private set
+
+    fun changePauseAwakeMinutes(v: Int) {
+        pauseAwakeMinutes = v
+        p.edit().putInt("pauseAwakeMinutes", v).apply()
+    }
+
+    /** NextPVR: the channel group that holds the favourite channels (NextPVR has no favourites of its own). */
+    var favouritesGroup by mutableStateOf(p.getString("favouritesGroup", FAVOURITES_GROUP)?.ifBlank { null } ?: FAVOURITES_GROUP)
+        private set
+
+    fun changeFavouritesGroup(v: String) {
+        favouritesGroup = v
+        p.edit().putString("favouritesGroup", v).apply()
+    }
+
+    /** The favourites bar shows the recent channels (▲ in the bar changes it). */
+    var favouritesBarRecent by mutableStateOf(p.getBoolean("favouritesBarRecent", false))
+        private set
+
+    fun changeFavouritesBarRecent(v: Boolean) {
+        favouritesBarRecent = v
+        p.edit().putBoolean("favouritesBarRecent", v).apply()
+    }
+
+    /** The favourites bar with no favourites yet: the recent channels instead ("recent"), or just how to add some ("none"). */
+    var favouritesFallback by mutableStateOf(p.getString("favouritesFallback", RECENT) ?: RECENT)
+        private set
+
+    fun changeFavouritesFallback(v: String) {
+        favouritesFallback = v
+        p.edit().putString("favouritesFallback", v).apply()
     }
 
     /** The speaker sound plays whenever JDVR is open with nothing playing (false: only while paused). */
@@ -205,6 +268,28 @@ class Prefs(
         p.edit().putBoolean("guideShortNames", v).apply()
     }
 
+    /**
+     * Guide rows: "standard" (about 4 channels on screen, the band above or below the guide), "medium"
+     * (about 6: shorter rows, still with the episode line) or "compact" (about 8: one line per
+     * programme, its title and marks). Before there were three it was the on/off "guideCompact".
+     */
+    var guideRows by mutableStateOf(p.getString("guideRows", null)?.takeIf { it in GUIDE_ROWS } ?: if (p.getBoolean("guideCompact", false)) ROWS_COMPACT else ROWS_STANDARD)
+        private set
+
+    fun changeGuideRows(v: String) {
+        guideRows = v
+        p.edit().putString("guideRows", v).apply()
+    }
+
+    /** The guide's channel column: "both" the number and the logo, the "number" alone, or the "logo" alone. */
+    var guideChannels by mutableStateOf(p.getString("guideChannels", CH_BOTH)?.takeIf { it in GUIDE_CHANNELS } ?: CH_BOTH)
+        private set
+
+    fun changeGuideChannels(v: String) {
+        guideChannels = v
+        p.edit().putString("guideChannels", v).apply()
+    }
+
     /** A tab at the end of a guide row counting that channel's recordings past the window. */
     var guideLaterTabs by mutableStateOf(p.getBoolean("guideLaterTabs", true))
         private set
@@ -296,24 +381,6 @@ class Prefs(
     fun changePauseDisplay(v: String) {
         pauseDisplay = v
         p.edit().putString("pauseDisplay", v).apply()
-    }
-
-    /** OK on live TV pauses at once; holding it opens the controls. Off: OK opens the controls, as before. */
-    var okPauses by mutableStateOf(p.getBoolean("okPauses", false))
-        private set
-
-    fun changeOkPauses(v: Boolean) {
-        okPauses = v
-        p.edit().putBoolean("okPauses", v).apply()
-    }
-
-    /** How long the screen stays on while playback is paused, in minutes: 0 not at all, [AWAKE_ALWAYS] for as long as it's paused. */
-    var pauseAwakeMinutes by mutableStateOf(p.getInt("pauseAwakeMinutes", 60))
-        private set
-
-    fun changePauseAwakeMinutes(v: Int) {
-        pauseAwakeMinutes = v
-        p.edit().putInt("pauseAwakeMinutes", v).apply()
     }
 
     /** The box at the top while a recording, an archive item or live TV plays (with the info bar). */
@@ -719,12 +786,26 @@ class Prefs(
     }
 
     companion object {
-        const val AWAKE_ALWAYS = -1
         const val PAUSE_FULL = "full"
         const val PAUSE_SLIM = "slim"
         const val PAUSE_BUTTONS = "buttons"
         private val PAUSE_DISPLAYS = setOf(PAUSE_FULL, PAUSE_SLIM, PAUSE_BUTTONS)
 
+        const val UP_CHANNEL = "channel"
+        const val UP_FAVOURITES = "favourites"
+        const val UP_NOTHING = "nothing"
+        const val AWAKE_ALWAYS = -1
+        const val FAVOURITES_GROUP = "Favourites"
+        const val RECENT = "recent"
+        const val NONE = "none"
+        const val ROWS_STANDARD = "standard"
+        const val ROWS_MEDIUM = "medium"
+        const val ROWS_COMPACT = "compact"
+        val GUIDE_ROWS = listOf(ROWS_STANDARD, ROWS_MEDIUM, ROWS_COMPACT)
+        const val CH_BOTH = "both"
+        const val CH_NUMBER = "number"
+        const val CH_LOGO = "logo"
+        val GUIDE_CHANNELS = listOf(CH_BOTH, CH_NUMBER, CH_LOGO)
         const val STRIP_HIDDEN = "hidden"
         const val STRIP_SHOWN = "shown"
         const val STRIP_OFF = "off"

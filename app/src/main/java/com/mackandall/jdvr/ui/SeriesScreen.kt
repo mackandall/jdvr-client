@@ -3,6 +3,7 @@ package com.mackandall.jdvr.ui
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
@@ -30,6 +32,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -89,6 +96,53 @@ internal fun LegacySeriesScreen(entry: FocusRequester) {
         }
     }
 
+    val seriesList =
+        androidx.compose.foundation.lazy
+            .rememberLazyListState()
+
+    // NextPVR: a place up or down its priority list; the list comes back in the new order (the
+    // rows are keyed, so focus stays on the moved series' button).
+    fun move(
+        s: SeriesTimerInfoDto,
+        higher: Boolean,
+    ) {
+        scope.launch {
+            note =
+                runCatching {
+                    Jdvr.nextPvrBackend?.moveSeries(s.id!!, higher)
+                    null
+                }.getOrElse { "Didn't work: ${it.message ?: it.javaClass.simpleName}" }
+            series = attempt { Jdvr.backend.seriesTimers() } ?: series
+            // Keep the moved series wholly on screen: off (or cut) at the top, scroll it to the top;
+            // off or cut at the bottom, scroll just enough to show all of it.
+            series?.indexOfFirst { it.id == s.id }?.takeIf { it >= 0 }?.let { i ->
+                val info = seriesList.layoutInfo
+                val item = info.visibleItemsInfo.firstOrNull { it.index == i }
+                when {
+                    item == null -> seriesList.animateScrollToItem(i)
+                    item.offset < info.viewportStartOffset -> seriesList.animateScrollToItem(i)
+                    item.offset + item.size > info.viewportEndOffset - info.afterContentPadding ->
+                        seriesList.animateScrollBy((item.offset + item.size - info.viewportEndOffset + info.afterContentPadding).toFloat())
+                }
+            }
+        }
+    }
+
+    // NextPVR: its own options over the list, as the rule is (a series, a keyword rule, a manual
+    // recording), or "new keyword" / "new manual" for the buttons beside the list.
+    var nextPvrEditing by remember { mutableStateOf<Pair<String, String?>?>(null) }
+    nextPvrEditing?.let { (kind, id) ->
+        val done = { msg: String? ->
+            nextPvrEditing = null
+            if (msg != null) act { msg }
+        }
+        when (kind) {
+            "keyword" -> NextPvrKeywordRule(onDone = done, ruleId = id)
+            "manual" -> NextPvrManualRecording(onDone = done, ruleId = id)
+            else -> NextPvrSeriesOptions(onDone = done, ruleId = id)
+        }
+    }
+
     editing?.let { t ->
         androidx.activity.compose.BackHandler { editing = null }
         SeriesEditor(
@@ -114,8 +168,8 @@ internal fun LegacySeriesScreen(entry: FocusRequester) {
         Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
             // Jellyfin series recordings.
             Column(Modifier.weight(1f).fillMaxHeight()) {
-                Text("Series recordings", color = Jc.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-                Text("Jellyfin's: tied to the guide's id for the show", color = Jc.Muted, fontSize = 13.sp)
+                Text(if (Jdvr.isNextPvr) "Recording rules" else "Series recordings", color = Jc.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                Text(if (Jdvr.isNextPvr) "NextPVR's recurring recordings · when tuners clash, the higher one records" else "Jellyfin's: tied to the guide's id for the show", color = Jc.Muted, fontSize = 13.sp)
                 Spacer(8)
                 val list = series
                 when {
@@ -128,12 +182,20 @@ internal fun LegacySeriesScreen(entry: FocusRequester) {
                     }
 
                     else -> {
-                        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 40.dp)) {
-                            items(list, key = { it.id ?: it.name ?: "" }) { s ->
-                                SeriesRow(s, s.id?.let { scheduled[it.plainId()] }, if (s == list.first()) Modifier.focusRequester(entry) else Modifier, onEdit = { editing = s }) {
+                        LazyColumn(state = seriesList, verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 40.dp)) {
+                            itemsIndexed(list, key = { _, it -> it.id ?: it.name ?: "" }) { i, s ->
+                                SeriesRow(
+                                    s,
+                                    s.id?.let { scheduled[it.plainId()] },
+                                    if (s == list.first()) Modifier.focusRequester(entry) else Modifier,
+                                    onEdit = { if (Jdvr.isNextPvr) nextPvrEditing = (s.serviceName ?: "series") to s.id else editing = s },
+                                    // NextPVR: its priority order, moved a place at a time.
+                                    rank = if (Jdvr.isNextPvr) i + 1 else null,
+                                    onMove = if (Jdvr.isNextPvr) ({ higher -> move(s, higher) }) else null,
+                                ) {
                                     act {
                                         Jdvr.backend.cancelSeries(s.id!!)
-                                        "Series recording cancelled: ${s.name}"
+                                        (if (s.serviceName == "keyword" || s.serviceName == "manual") "Removed: " else "Series recording cancelled: ") + s.name
                                     }
                                 }
                             }
@@ -141,65 +203,81 @@ internal fun LegacySeriesScreen(entry: FocusRequester) {
                     }
                 }
             }
-            // Recording Favourites.
-            Column(Modifier.weight(1f).fillMaxHeight()) {
-                Text("Recording Favourites", color = Jc.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-                Text("JellyDVR Schedule's: by title, on any channel", color = Jc.Muted, fontSize = 13.sp)
-                Spacer(8)
-                val fav = favourites
-                if (fav?.canManage == true) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        BasicTextField(
-                            value = newTitle,
-                            onValueChange = { newTitle = it },
-                            singleLine = true,
-                            textStyle = TextStyle(color = Jc.Text, fontSize = 16.sp),
-                            cursorBrush = SolidColor(Jc.Focus),
-                            modifier =
-                                Modifier
-                                    .weight(1f)
-                                    .border(BorderStroke(2.dp, Jc.Line), RoundedCornerShape(10.dp))
-                                    .background(Jc.Panel2, RoundedCornerShape(10.dp))
-                                    .padding(horizontal = 12.dp, vertical = 11.dp),
-                            decorationBox = { inner ->
-                                if (newTitle.isEmpty()) Text("Title or keyword", color = Jc.Muted, fontSize = 16.sp)
-                                inner()
-                            },
-                        )
-                        Button(if (keyword) "Keyword" else "Exact title") { keyword = !keyword }
-                        Button("+ Add", primary = true) {
-                            val t = newTitle.trim()
-                            if (t.isNotEmpty()) {
-                                newTitle = ""
-                                act { Jdvr.backend.addFavouriteByTitle(t, keyword)?.message }
+            // NextPVR: new keyword rules and manual recordings (they join the list on the left).
+            // Narrow: the rules' rows need the room for their buttons.
+            if (Jdvr.isNextPvr) {
+                Column(Modifier.width(280.dp).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("New rule", color = Jc.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Joins the list, at the bottom", color = Jc.Muted, fontSize = 13.sp)
+                    Spacer(4)
+                    Button("+ Keyword rule", modifier = if (series?.isEmpty() == true) Modifier.focusRequester(entry) else Modifier) { nextPvrEditing = "keyword" to null }
+                    Text("Every airing with a word or name in its title, description or cast.", color = Jc.Muted, fontSize = 14.sp)
+                    Spacer(6)
+                    Button("+ Manual recording") { nextPvrEditing = "manual" to null }
+                    Text("A channel and a time: once, or every day, week, weekday or weekend.", color = Jc.Muted, fontSize = 14.sp)
+                }
+            }
+            // Recording Favourites (a Jellyfin plugin's: not on NextPVR).
+            if (!Jdvr.isNextPvr) {
+                Column(Modifier.weight(1f).fillMaxHeight()) {
+                    Text("Recording Favourites", color = Jc.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                    Text("JellyDVR Schedule's: by title, on any channel", color = Jc.Muted, fontSize = 13.sp)
+                    Spacer(8)
+                    val fav = favourites
+                    if (fav?.canManage == true) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            BasicTextField(
+                                value = newTitle,
+                                onValueChange = { newTitle = it },
+                                singleLine = true,
+                                textStyle = TextStyle(color = Jc.Text, fontSize = 16.sp),
+                                cursorBrush = SolidColor(Jc.Focus),
+                                modifier =
+                                    Modifier
+                                        .weight(1f)
+                                        .border(BorderStroke(2.dp, Jc.Line), RoundedCornerShape(10.dp))
+                                        .background(Jc.Panel2, RoundedCornerShape(10.dp))
+                                        .padding(horizontal = 12.dp, vertical = 11.dp),
+                                decorationBox = { inner ->
+                                    if (newTitle.isEmpty()) Text("Title or keyword", color = Jc.Muted, fontSize = 16.sp)
+                                    inner()
+                                },
+                            )
+                            Button(if (keyword) "Keyword" else "Exact title") { keyword = !keyword }
+                            Button("+ Add", primary = true) {
+                                val t = newTitle.trim()
+                                if (t.isNotEmpty()) {
+                                    newTitle = ""
+                                    act { Jdvr.backend.addFavouriteByTitle(t, keyword)?.message }
+                                }
                             }
                         }
+                        Spacer(10)
                     }
-                    Spacer(10)
-                }
-                when {
-                    fav == null && !favouritesLoaded -> {
-                        Text("Loading…", color = Jc.Muted, fontSize = 15.sp)
-                    }
+                    when {
+                        fav == null && !favouritesLoaded -> {
+                            Text("Loading…", color = Jc.Muted, fontSize = 15.sp)
+                        }
 
-                    fav == null -> {
-                        Text("Recording Favourites need the JellyDVR Schedule plugin on the server.", color = Jc.Muted, fontSize = 15.sp)
-                    }
+                        fav == null -> {
+                            Text("Recording Favourites need the JellyDVR Schedule plugin on the server.", color = Jc.Muted, fontSize = 15.sp)
+                        }
 
-                    fav.favourites.isEmpty() -> {
-                        Text("No recording favourites yet.", color = Jc.Muted, fontSize = 15.sp)
-                    }
+                        fav.favourites.isEmpty() -> {
+                            Text("No recording favourites yet.", color = Jc.Muted, fontSize = 15.sp)
+                        }
 
-                    else -> {
-                        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 40.dp)) {
-                            items(fav.favourites.sortedBy { it.title.lowercase() }, key = { it.id }) { f ->
-                                FavouriteRow(
-                                    f = f,
-                                    canManage = fav.canManage,
-                                    modifier = if (series.isNullOrEmpty() && f == fav.favourites.minByOrNull { it.title.lowercase() }) Modifier.focusRequester(entry) else Modifier,
-                                    onToggle = { act { Jdvr.backend.setFavouriteEnabled(f.id, !f.enabled)?.message } },
-                                    onRemove = { act { Jdvr.backend.removeFavourite(f.id)?.message } },
-                                )
+                        else -> {
+                            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 40.dp)) {
+                                items(fav.favourites.sortedBy { it.title.lowercase() }, key = { it.id }) { f ->
+                                    FavouriteRow(
+                                        f = f,
+                                        canManage = fav.canManage,
+                                        modifier = if (series.isNullOrEmpty() && f == fav.favourites.minByOrNull { it.title.lowercase() }) Modifier.focusRequester(entry) else Modifier,
+                                        onToggle = { act { Jdvr.backend.setFavouriteEnabled(f.id, !f.enabled)?.message } },
+                                        onRemove = { act { Jdvr.backend.removeFavourite(f.id)?.message } },
+                                    )
+                                }
                             }
                         }
                     }
@@ -215,6 +293,8 @@ private fun SeriesRow(
     next: SeriesScheduled?,
     modifier: Modifier,
     onEdit: () -> Unit,
+    rank: Int? = null,
+    onMove: ((Boolean) -> Unit)? = null,
     onCancel: () -> Unit,
 ) {
     val confirmRemove = rememberConfirm<Unit>(s.id)
@@ -222,27 +302,47 @@ private fun SeriesRow(
         Modifier.fillMaxWidth().background(Jc.Panel, RoundedCornerShape(10.dp)).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text(s.name ?: "", color = Jc.Text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+        Text((rank?.let { "$it · " } ?: "") + (s.name ?: ""), color = Jc.Text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
         val details =
             listOfNotNull(
                 if (s.recordAnyChannel == true) "any channel" else s.channelName,
                 if (s.recordAnyTime == true) "any time" else null,
-                if (s.recordNewOnly == true) "new episodes only" else "all episodes",
+                // NextPVR's timeslot rules: their slot in place of which episodes.
+                s.overview ?: if (s.recordNewOnly == true) "new episodes only" else "all episodes",
                 if (s.skipEpisodesInLibrary == true) "skips ones in the library" else null,
                 padding(s.prePaddingSeconds, "early"),
                 padding(s.postPaddingSeconds, "late"),
                 s.keepUpTo?.takeIf { it > 0 }?.let { "keeps the latest $it" },
             ).joinToString(" · ")
         Text(details, color = Jc.Muted, fontSize = 14.sp)
-        Text(
-            next?.let { "${it.count} scheduled · next ${it.next.day()} ${it.next.time()}" + (it.nextChannel?.let { c -> " $c" } ?: "") }
-                ?: "Nothing scheduled: not in the guide right now.",
-            color = Jc.Text,
-            fontSize = 14.sp,
-        )
+        // (NextPVR's rows say it in their details.)
+        if (!Jdvr.isNextPvr) {
+            Text(
+                next?.let { "${it.count} scheduled · next ${it.next.day()} ${it.next.time()}" + (it.nextChannel?.let { c -> " $c" } ?: "") }
+                    ?: "Nothing scheduled: not in the guide right now.",
+                color = Jc.Text,
+                fontSize = 14.sp,
+            )
+        }
         Row(Modifier.padding(top = 4.dp)) {
             Button("Edit", modifier = modifier.padding(end = 8.dp), onClick = onEdit)
-            Button(if (confirmRemove.isArmed) "Press again: cancel the series" else "Cancel series recording", leading = { SeriesDots(height = 14.dp, crossed = true) }) {
+            // Both on every row (at the top or bottom they do nothing), so a move never takes away
+            // the button focus is on.
+            onMove?.let { move ->
+                Button("▲ Higher", modifier = Modifier.padding(end = 8.dp)) { move(true) }
+                Button("▼ Lower", modifier = Modifier.padding(end = 8.dp)) { move(false) }
+            }
+            // NextPVR's keyword rules and manual recordings aren't a series.
+            val what =
+                when (s.serviceName) {
+                    "keyword" -> "keyword rule"
+                    "manual" -> "manual recording"
+                    else -> null
+                }
+            Button(
+                if (confirmRemove.isArmed) "Press again: " + (what?.let { "remove the $it" } ?: "cancel the series") else what?.let { "Remove $it" } ?: "Cancel series recording",
+                leading = { SeriesDots(height = 14.dp, crossed = true) },
+            ) {
                 confirmRemove.press { onCancel() }
             }
         }
@@ -418,11 +518,29 @@ internal fun EditRow(
     help: String,
     value: String,
     modifier: Modifier = Modifier,
+    // ◀ ▶ step back and forward (a channel, a time); OK still does [onClick].
+    onStep: ((Int) -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     androidx.tv.material3.Surface(
         onClick = onClick,
-        modifier = modifier.fillMaxWidth(0.8f),
+        modifier =
+            modifier.fillMaxWidth(0.8f).then(
+                if (onStep == null) {
+                    Modifier
+                } else {
+                    Modifier.onPreviewKeyEvent { e ->
+                        val by =
+                            when (e.key) {
+                                Key.DirectionLeft -> -1
+                                Key.DirectionRight -> 1
+                                else -> return@onPreviewKeyEvent false
+                            }
+                        if (e.type == KeyEventType.KeyDown) onStep(by)
+                        true
+                    }
+                },
+            ),
         shape =
             androidx.tv.material3.ClickableSurfaceDefaults
                 .shape(RoundedCornerShape(10.dp)),
@@ -441,7 +559,7 @@ internal fun EditRow(
                 Text(label, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
                 Text(help, color = Jc.Muted, fontSize = 13.sp)
             }
-            Text(value, color = Jc.Focus, fontSize = 16.sp, modifier = Modifier.width(280.dp))
+            Text(if (onStep != null) "◀ $value ▶" else value, color = Jc.Focus, fontSize = 16.sp, modifier = Modifier.width(280.dp))
         }
     }
 }

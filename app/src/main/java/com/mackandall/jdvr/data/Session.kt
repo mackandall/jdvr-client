@@ -8,20 +8,14 @@ class Session(
 ) {
     private val prefs = context.getSharedPreferences("session", Context.MODE_PRIVATE)
 
-    // This build only signs in to Jellyfin: it drops the "backend" a NextPVR build may have left,
-    // or that build would take this Jellyfin address for a NextPVR server.
     var serverUrl: String?
         get() = prefs.getString("serverUrl", null)
-        set(v) =
-            prefs
-                .edit()
-                .putString("serverUrl", v)
-                .remove("backend")
-                .apply()
+        set(v) = prefs.edit().putString("serverUrl", v).apply()
 
-    /** Signed in to a NextPVR server by a NextPVR build: this build can't use it. */
-    val otherBackend: Boolean
-        get() = prefs.getString("backend", "jellyfin") != "jellyfin"
+    /** "nextpvr" for a NextPVR server; Jellyfin otherwise. */
+    var backend: String?
+        get() = prefs.getString("backend", null)
+        set(v) = prefs.edit().putString("backend", v).apply()
 
     var userId: String?
         get() = prefs.getString("userId", null)
@@ -183,6 +177,8 @@ data class SavedServer(
     val lastChannelId: String? = null,
     val recentChannels: List<String> = emptyList(),
 ) {
+    val isNextPvr: Boolean get() = backend == "nextpvr"
+
     // The same server and user (signing in again replaces it).
     fun sameAs(o: SavedServer) = backend == o.backend && url == o.url && userId == o.userId
 }

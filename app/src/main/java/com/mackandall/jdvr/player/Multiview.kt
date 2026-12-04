@@ -135,7 +135,8 @@ internal object Multiview {
             if (mode != MultiviewMode.TV || channels.size < tvMax) {
                 null
             } else {
-                "This TV can play $tvMax pictures at once: that's a limit of its hardware. The server can make up to 4."
+                "This TV can play $tvMax pictures at once: that's a limit of its hardware." +
+                    if (Jdvr.isNextPvr) "" else " The server can make up to 4."
             }
 
     val ringed: Channel? get() = channels.getOrNull(ring)
@@ -190,6 +191,8 @@ internal object Multiview {
     // several pictures themselves (all but the Shield, so far), when the server can.
     private suspend fun chooseMode(): MultiviewMode {
         if (testing) return MultiviewMode.SERVER
+        // NextPVR has no server Multiview: this TV always makes the pictures.
+        if (Jdvr.isNextPvr) return MultiviewMode.TV
         val want =
             when (Jdvr.prefs.multiviewMode) {
                 Prefs.MV_TV -> return MultiviewMode.TV

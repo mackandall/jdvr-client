@@ -166,7 +166,14 @@ fun RecordingPlayerScreen(
                 }
 
                 override fun onPlaybackStateChanged(state: Int) {
-                    ended = state == Player.STATE_ENDED
+                    // NextPVR: a recording still being made plays as long as it was when opened; at
+                    // that end it opens again, longer, and goes on from there (not the end: no Up Next).
+                    val growing = state == Player.STATE_ENDED && Jdvr.isNextPvr && rec.inProgress
+                    ended = state == Player.STATE_ENDED && !growing
+                    if (!growing) return
+                    val at = player.currentPosition
+                    Timber.tag("JDVRPlayer").i("recording %s: still recording, opening it again at %ds", itemId, at / 1000)
+                    rec.reopen(at)
                 }
             }
         player.addListener(listener)
@@ -669,7 +676,15 @@ private fun SegmentBar(
                 // The played part of a mark darkened (solid, so nothing shows through), the rest full.
                 listOf(from to minOf(to, f) to lerp(color, Jc.Ink, 0.45f), maxOf(from, f) to to to color).forEach { (span, c) ->
                     val (a, b) = span
-                    if (b > a) Box(Modifier.offset(x = w * a).width(w * (b - a)).height(10.dp).background(c))
+                    if (b > a) {
+                        Box(
+                            Modifier
+                                .offset(x = w * a)
+                                .width(w * (b - a))
+                                .height(10.dp)
+                                .background(c),
+                        )
+                    }
                 }
             }
             Box(

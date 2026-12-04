@@ -1,16 +1,16 @@
 package com.mackandall.jdvr.ui
 
-import com.mackandall.jdvr.player.pictureBorder
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -48,6 +49,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -64,14 +66,15 @@ import com.mackandall.jdvr.data.OverrunMarks
 import com.mackandall.jdvr.data.Program
 import com.mackandall.jdvr.data.attempt
 import com.mackandall.jdvr.data.plainId
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import timber.log.Timber
+import com.mackandall.jdvr.player.pictureBorder
 import java.time.Duration
 import java.time.LocalDateTime
 import java.time.temporal.ChronoUnit
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import timber.log.Timber
 
 // The span shown (Settings › Guide › Hours shown; ⏪/⏩ in the guide). A state read, so it redraws.
 private val windowMinutes: Long get() = Jdvr.prefs.guideHours * 60L
@@ -86,8 +89,24 @@ private val fetchHours: Long get() = maxOf(9L, Jdvr.prefs.guideHours + BLOCK_HOU
 
 private fun blockStart(t: LocalDateTime): LocalDateTime = t.truncatedTo(ChronoUnit.HOURS).let { it.minusHours(it.hour % BLOCK_HOURS) }
 
-private val ChannelColumn = 150.dp
-private val RowHeight = 62.dp
+// Settings › Guide › Channel column: narrower with the number or the logo alone.
+private val ChannelColumn get() =
+    when (Jdvr.prefs.guideChannels) {
+        com.mackandall.jdvr.data.Prefs.CH_NUMBER -> 76.dp
+        com.mackandall.jdvr.data.Prefs.CH_LOGO -> 108.dp
+        else -> 150.dp
+    }
+
+// Settings › Guide › Rows: compact is one line per programme; medium is two, closer together.
+private val RowHeight get() =
+    when {
+        compact -> 40.dp
+        medium -> 50.dp
+        else -> 62.dp
+    }
+
+private val compact get() = Jdvr.prefs.guideRows == com.mackandall.jdvr.data.Prefs.ROWS_COMPACT
+private val medium get() = Jdvr.prefs.guideRows == com.mackandall.jdvr.data.Prefs.ROWS_MEDIUM
 
 /** Marks the guide adds from our plugins: unkept live TV buffers (faint) and live Comskip scans (CS). */
 internal data class GuideExtras(
@@ -224,7 +243,7 @@ internal fun GuideScreen(
         }
     }
 
-    // Channel groups (all, favourites): a button by the title picks the one shown, and it's kept.
+    // Channel groups (NextPVR's; on Jellyfin all channels / favourites): a button by the title picks the one shown, and it's kept.
     var groups by remember { mutableStateOf<List<String>>(emptyList()) }
     val groupFocus = remember { FocusRequester() }
     val hoursFocus = remember { FocusRequester() }
@@ -255,10 +274,14 @@ internal fun GuideScreen(
                 val fetched = Jdvr.backend.programs(batch.map { it.id }, from, to).groupBy { it.channelId }
                 val asked = batch.map { it.id }.toSet()
                 // Keep what was loaded outside this block (moving back shows it at once); drop what has ended.
+                // What a channel has no listings for in this block (all of it on an IPTV channel without
+                // any) gets "No guide data" entries, to land on and watch.
                 programs =
-                    (programs.keys + fetched.keys).associateWith { id ->
+                    (programs.keys + fetched.keys + asked).associateWith { id ->
                         val old = programs[id].orEmpty()
-                        (fetched[id].orEmpty() + if (id in asked) old.filter { !it.end.isAfter(from) || !it.start.isBefore(to) } else old)
+                        val got = fetched[id].orEmpty()
+                        val fresh = if (id in asked) Program.fillGaps(got, id, from, to) else got
+                        (fresh + if (id in asked) old.filter { !it.end.isAfter(from) || !it.start.isBefore(to) } else old)
                             .filter { it.end.isAfter(keepAfter) }
                             .distinctBy { it.id }
                             .sortedBy { it.start }
@@ -521,7 +544,10 @@ internal fun GuideScreen(
                 val p = programs[ch.id].orEmpty().firstOrNull { it.end.isAfter(onAt()) && it.start.isBefore(windowEnd) }
                 p != null && cellFocus[p.id]?.tryFocus() == true
             }
-            else -> false
+
+            else -> {
+                false
+            }
         }
     }
 
@@ -714,6 +740,7 @@ internal fun GuideScreen(
                             modifier = Modifier.weight(1f).fillMaxHeight(),
                             onLoaded = { scheduleList = it },
                             scrollTo = scheduleScrollTo,
+                            onWatch = { onPlay(sched.id) },
                         )
                     } else {
                         Column(Modifier.weight(if (infoBand) 1f else 0.74f).fillMaxHeight().padding(start = 20.dp, top = if (infoOnTop) 8.dp else 20.dp)) {
@@ -777,7 +804,16 @@ internal fun GuideScreen(
                             }
                             if (list.isEmpty() && groups.size > 1 && group in groups) {
                                 Spacer(12)
-                                Text("No channels in “$group”. Mark channels as favourites in Jellyfin's web client.", color = Jc.Muted, fontSize = 16.sp, modifier = Modifier.fillMaxWidth(0.8f))
+                                Text(
+                                    if (Jdvr.isNextPvr) {
+                                        "No channels in “$group”. Its channels are set in NextPVR's Channels settings."
+                                    } else {
+                                        "No channels in “$group”. Mark channels as favourites in Jellyfin's web client."
+                                    },
+                                    color = Jc.Muted,
+                                    fontSize = 16.sp,
+                                    modifier = Modifier.fillMaxWidth(0.8f),
+                                )
                                 return@Column
                             }
                             if (list.isEmpty()) {
@@ -811,7 +847,8 @@ internal fun GuideScreen(
                                                     pendingFocus = pendingFocus?.takeIf { it.first == ch.id }?.second,
                                                     onFocusTaken = { pendingFocus = null },
                                                     onSelect = { p ->
-                                                        if (p.isOn() && (Jdvr.prefs.guideOkWatch || (livePicture != null && p.channelId == livePicture.channelId))) {
+                                                        // No guide data: nothing to act on but watching the channel.
+                                                        if (p.noGuide || p.isOn() && (Jdvr.prefs.guideOkWatch || (livePicture != null && p.channelId == livePicture.channelId))) {
                                                             returnTo = p
                                                             onPlay(p.channelId)
                                                         } else {
@@ -821,7 +858,7 @@ internal fun GuideScreen(
                                                     // OK watches: holding OK (or Menu) opens the actions.
                                                     onHold = if (Jdvr.prefs.guideOkWatch) ({ p ->
                                                         okHeld = true
-                                                        selected = p
+                                                        if (p.noGuide) onPlay(p.channelId) else selected = p
                                                     }) else null,
                                                     onFocused = { onCellFocused(it) },
                                                     playing = livePicture?.channelId == ch.id,
@@ -832,14 +869,20 @@ internal fun GuideScreen(
                                                         if (channelSchedule) {
                                                             ChannelTile(
                                                                 registry = tileFocus,
-                                                                onFocus = { has -> if (has) onTileFocused(ch) else if (tileFocused == ch.id) tileFocused = null },
+                                                                onFocus = { has ->
+                                                                    if (has) {
+                                                                        onTileFocused(ch)
+                                                                    } else if (tileFocused == ch.id) {
+                                                                        tileFocused = null
+                                                                    }
+                                                                },
                                                                 onOpen = {
                                                                     tileFocused = null
                                                                     scheduleFor = ch
                                                                 },
                                                                 onKey = { key -> onTileKey(ch, key) },
                                                                 fromNow = { focusTile(list.indexOfFirst { it.id == ch.id }) },
-                                                            ready = loaded != null,
+                                                                ready = loaded != null,
                                                             )
                                                         } else {
                                                             null
@@ -903,8 +946,8 @@ internal fun guidePanel(alpha: Float = 0.78f): Color = if (Jdvr.prefs.guideArtSe
  */
 @Composable
 private fun GuideArt(program: Program?) {
-    // Its picture: the guide's own, blurred when it's a poster.
-    val url = program?.let { Jdvr.backend.imageUrl(it.id, 1080) }
+    // Its picture (NextPVR: fanart; Jellyfin: the guide's own, blurred when it's a poster).
+    val url = program?.takeIf { !it.noGuide }?.let { Jdvr.backend.imageUrl(it.id, 1080) }
     FadingBackdrop(program?.id, url, null)
 }
 
@@ -943,8 +986,19 @@ internal fun OverrunChips(programId: String) {
     om.shift(programId)?.let { Chip("≈ ${it.shiftMinutes} min late · game before it", Jc.Amber) }
 }
 
-private val BandHeight = 200.dp
-private val PictureWidth = 240.dp
+// Settings › Guide › Rows: a slimmer band with shorter rows, so about 4, 6 or 8 channels fit.
+private val BandHeight get() =
+    when {
+        compact -> 128.dp
+        medium -> 152.dp
+        else -> 200.dp
+    }
+private val PictureWidth get() =
+    when {
+        compact -> 160.dp
+        medium -> 184.dp
+        else -> 240.dp
+    }
 
 /** Nothing for today (the band's times are today's unless it says), "Tomorrow", else the date. */
 private fun relativeDay(t: LocalDateTime): String? =
@@ -975,8 +1029,16 @@ private fun InfoBand(
     val marks = Marks.parse(p.rawEpisodeTitle, symbols)
     val now = LocalDateTime.now()
     val on = p.isOn(now)
-    Row(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(22.dp)) {
-        Column(Modifier.width(PictureWidth), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    // The picture once the cursor has rested a moment: NextPVR fetches each show it hasn't seen from
+    // Schedules Direct, so scrolling past shouldn't ask for every one.
+    var pictureFor by remember { mutableStateOf<UUID?>(null) }
+    LaunchedEffect(p.id) {
+        delay(400)
+        pictureFor = p.id
+    }
+    val small = compact || medium
+    Row(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = if (small) 10.dp else 14.dp), horizontalArrangement = Arrangement.spacedBy(if (small) 18.dp else 22.dp)) {
+        Column(Modifier.width(PictureWidth), verticalArrangement = Arrangement.spacedBy(if (small) 6.dp else 8.dp)) {
             // A channel playing on in the guide (Back from live TV): its picture instead of the art.
             if (live != null) {
                 LiveBox(live)
@@ -989,13 +1051,13 @@ private fun InfoBand(
             Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Jc.Panel2, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
                 channel?.logoUrl?.let { AsyncImage(model = it, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize(0.5f)) }
                 AsyncImage(
-                    model = Jdvr.backend.imageUrl(p.id, 300),
+                    model = if (pictureFor == p.id && !p.noGuide) Jdvr.backend.wideImageUrl(p.id, 300) else null,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(10.dp)),
                 )
             }
-            if (on) {
+            if (on && !p.noGuide) {
                 val total = Duration.between(p.start, p.end).toMinutes().coerceAtLeast(1)
                 val done = Duration.between(p.start, now).toMinutes().coerceIn(0, total)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
@@ -1007,60 +1069,66 @@ private fun InfoBand(
                 }
             }
         }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(p.name, color = Jc.Title, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            marks.title?.takeIf { it.isNotBlank() }?.let { Text(it, color = Jc.Text, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                channel?.let { ChannelLogoTile(it) }
-                val minutes = Duration.between(p.start, p.end).toMinutes()
-                val first = listOfNotNull(p.seasonEpisode?.replace(":", " "), channel?.let { "${it.number} ${it.name}" }, p.year?.toString(), p.rating).joinToString(" · ")
-                val second =
-                    listOfNotNull(
-                        // On now, the bar under the picture has the times.
-                        if (on) null else listOfNotNull(relativeDay(p.start), "${p.start.time()} – ${p.end.time()}").joinToString(" "),
-                        "$minutes min",
-                        if (on) "${Duration.between(now, p.end).toMinutes().coerceAtLeast(1)} min left" else null,
-                    ).joinToString(" · ")
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    if (first.isNotEmpty()) Text(first, color = Jc.Muted, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(second, color = Jc.Muted, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
+        // The programme in the middle: title (and episode), its facts, the description, then chips and what OK does.
+        val minutes = Duration.between(p.start, p.end).toMinutes()
+        Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(if (small) 3.dp else 6.dp)) {
+            val episodeTitle = marks.title?.takeIf { it.isNotBlank() }
+            Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(p.name, color = Jc.Title, fontSize = if (small) 20.sp else 26.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                episodeTitle?.let { Text(it, color = Jc.Text, fontSize = if (small) 15.sp else 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(bottom = 2.dp)) }
             }
+            val facts = listOfNotNull(p.seasonEpisode?.replace(":", " "), p.year?.toString(), p.rating, "$minutes min".takeUnless { p.noGuide }).joinToString(" · ")
+            Text(facts, color = Jc.Muted, fontSize = if (small) 13.sp else 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(p.overview ?: "", color = Jc.Text.copy(alpha = 0.85f), fontSize = if (small) 13.sp else 16.sp, lineHeight = if (small) 17.sp else 22.sp, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             val storedIn = rememberStoredIn(p.id, p.isMovie)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 GuideChips(p)
                 if (p.isRepeat) Chip("repeat", Jc.Muted)
                 if (p.isMovie) Chip("movie", Jc.Muted)
                 MarkChips(marks)
                 storedIn?.let { Chip("stored in $it", Jc.Focus) }
+                Spacer(Modifier.weight(1f))
+                Text(
+                    hint ?: panelHint(p, store = deviceRights().archive && !p.isMovie),
+                    color = Jc.Muted,
+                    fontSize = if (small) 12.sp else 13.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = 8.dp),
+                )
             }
         }
-        Column(Modifier.weight(0.6f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(p.overview ?: "", color = Jc.Text.copy(alpha = 0.85f), fontSize = 15.sp, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            Text(hint ?: panelHint(p, store = deviceRights().archive && !p.isMovie), color = Jc.Muted, fontSize = 13.sp)
-        }
-    }
-}
-
-/** The channel's logo on a tile with its number under it; its name when it has no logo. */
-@Composable
-private fun ChannelLogoTile(c: Channel) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Box(
-            Modifier
-                .width(76.dp)
-                .height(40.dp)
-                .background(Jc.Panel2, RoundedCornerShape(7.dp))
-                .padding(horizontal = 6.dp, vertical = 4.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (c.logoUrl != null) {
-                AsyncImage(model = c.logoUrl, contentDescription = c.name, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
-            } else {
-                Text(c.name, color = Jc.Text, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        // The channel on the right: logo, number, name, and when (or how long is left).
+        Row(Modifier.fillMaxHeight()) {
+            Box(Modifier.width(1.dp).fillMaxHeight().background(Jc.Line))
+            Column(
+                Modifier.width(if (small) 112.dp else 150.dp).fillMaxHeight().padding(start = 16.dp),
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(if (small) 2.dp else 4.dp),
+            ) {
+                channel?.let { c ->
+                    Box(
+                        Modifier
+                            .width(if (small) 64.dp else 84.dp)
+                            .height(if (small) 32.dp else 44.dp)
+                            .background(Jc.Panel2, RoundedCornerShape(7.dp))
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (c.logoUrl != null) {
+                            AsyncImage(model = c.logoUrl, contentDescription = c.name, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+                        } else {
+                            Text(c.name, color = Jc.Text, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    Text(c.number, color = Jc.Text, fontSize = if (small) 17.sp else 22.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    if (!small) Text(c.name, color = Jc.Muted, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End)
+                }
+                val left = Duration.between(now, p.end).toMinutes().coerceAtLeast(1)
+                val whenText = if (on) "$left min left" else listOfNotNull(relativeDay(p.start), p.start.time()).joinToString(" ")
+                if (!p.noGuide) Text(whenText, color = Jc.Muted, fontSize = if (small) 12.sp else 14.sp, maxLines = 2, textAlign = TextAlign.End)
             }
         }
-        Text(c.number, color = Jc.Muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -1303,6 +1371,10 @@ private class ChannelTile(
 
 @Composable
 private fun RowScope.ChannelLabel(channel: Channel) {
+    // Settings › Guide › Channel column. A channel without a number shows its logo or name instead.
+    val shows = Jdvr.prefs.guideChannels
+    val number = shows != com.mackandall.jdvr.data.Prefs.CH_LOGO && channel.number.isNotBlank()
+    val logo = shows != com.mackandall.jdvr.data.Prefs.CH_NUMBER || !number
     // Channels JDVR: a lavender plate with the logo (or name), the number in a darker block at its end.
     if (Jc.Style == UiStyle.Channels) {
         Row(
@@ -1313,24 +1385,25 @@ private fun RowScope.ChannelLabel(channel: Channel) {
                 .clip(RoundedCornerShape(4.dp)),
         ) {
             // Logos are mostly made for dark backgrounds (white CBS): a mid purple under them, lavender for the number.
-            Box(Modifier.weight(1f).fillMaxHeight().background(ChannelsPlate), contentAlignment = Alignment.Center) {
+            if (logo) Box(Modifier.weight(1f).fillMaxHeight().background(ChannelsPlate), contentAlignment = Alignment.Center) {
                 if (channel.logoUrl != null) {
-                    AsyncImage(model = channel.logoUrl, contentDescription = channel.name, modifier = Modifier.height(30.dp).width(78.dp))
+                    AsyncImage(model = channel.logoUrl, contentDescription = channel.name, modifier = Modifier.height(if (compact) 24.dp else 30.dp).width(78.dp))
                 } else {
-                    Text(channel.name, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 4.dp))
+                    Text(channel.name, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 4.dp))
                 }
             }
-            Box(Modifier.width(44.dp).fillMaxHeight().background(ChannelsLavender), contentAlignment = Alignment.Center) {
+            if (number) Box((if (logo) Modifier.width(44.dp) else Modifier.weight(1f)).fillMaxHeight().background(ChannelsLavender), contentAlignment = Alignment.Center) {
                 Text(channel.number, color = ChannelsInk, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
             }
         }
         return
     }
-    Text(channel.number, color = if (Jc.Style == UiStyle.Estuary) Jc.Focus else Jc.Text, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(48.dp))
+    if (number) Text(channel.number, color = if (Jc.Style == UiStyle.Estuary) Jc.Focus else Jc.Text, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, modifier = if (logo) Modifier.width(48.dp) else Modifier)
+    if (!logo) return
     if (channel.logoUrl != null) {
-        AsyncImage(model = channel.logoUrl, contentDescription = channel.name, modifier = Modifier.height(34.dp).width(84.dp))
+        AsyncImage(model = channel.logoUrl, contentDescription = channel.name, modifier = Modifier.height(if (compact) 26.dp else 34.dp).width(84.dp))
     } else {
-        Text(channel.name, color = Jc.Muted, fontSize = 12.sp, maxLines = 2, modifier = Modifier.width(90.dp))
+        Text(channel.name, color = Jc.Muted, fontSize = 12.sp, maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 90.dp))
     }
 }
 
@@ -1410,7 +1483,9 @@ private fun ProgramCell(
     val ovShift = overruns?.shift(plain)
     // The name that fits the cell (wider guides make cells narrow): its room is the cell less the
     // padding, the recording dot and the CS tag.
-    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    val measurer =
+        androidx.compose.ui.text
+            .rememberTextMeasurer()
     val density = androidx.compose.ui.platform.LocalDensity.current
     val shortNames = Jdvr.prefs.guideShortNames
     val pad = if (width < 60.dp) 4.dp else 8.dp
@@ -1420,7 +1495,9 @@ private fun ProgramCell(
             if (!shortNames) {
                 program.name
             } else {
-                val style = androidx.compose.ui.text.TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                val style =
+                    androidx.compose.ui.text
+                        .TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                 val roomPx = with(density) { room.toPx() }
                 GuideNames.pick(program.name) { measurer.measure(it, style, maxLines = 1).size.width <= roomPx }
             }
@@ -1512,7 +1589,7 @@ private fun ProgramCell(
             val inset = (width - 4.dp) * (s.shiftMinutes.toFloat() / minutes).coerceIn(0f, 0.95f)
             Box(Modifier.align(Alignment.BottomStart).padding(start = inset, bottom = 2.dp).fillMaxWidth().height(3.dp).background(Jc.Amber.copy(alpha = 0.85f), RoundedCornerShape(2.dp)))
         }
-        Column((if (sage && cellFocused) Modifier.sageGloss() else Modifier).fillMaxSize().padding(horizontal = pad, vertical = 5.dp), verticalArrangement = Arrangement.Center) {
+        Column((if (sage && cellFocused) Modifier.sageGloss() else Modifier).fillMaxSize().padding(horizontal = pad, vertical = if (compact || medium) 2.dp else 5.dp), verticalArrangement = Arrangement.Center) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 // Red for a recording, two dots when a series records it; faint for a live TV buffer
                 // (only kept if someone presses Record).
@@ -1523,7 +1600,10 @@ private fun ProgramCell(
                         Box(Modifier.size(8.dp).background(Jc.Recording.copy(alpha = if (extras.isBuffer(program)) 0.35f else 1f), CircleShape))
                     }
                 }
-                Text(name, color = titleColor, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                // Compact rows: a size smaller and lighter, so names sit in the shorter cells and more of them fit.
+                Text(name, color = titleColor, fontSize = if (compact) 13.sp else 14.sp, fontWeight = if (compact) FontWeight.Medium else FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                // Compact: the marks after the title, the episode line left to the details.
+                if (compact) CellMarks(marks, ovGame, subColor)
                 if (extras.scanning(program)) Text("CS", color = Jc.OnAmber, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.background(Jc.Amber, RoundedCornerShape(4.dp)).padding(horizontal = 4.dp))
                 if (ovTag != null) {
                     val follow = ovRec.role == "followup"
@@ -1541,17 +1621,29 @@ private fun ProgramCell(
                 }
             }
             val sub = marks.title ?: if (program.isMovie) "Movie" else null
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (marks.skipped) Text("■", color = Jc.Amber, fontSize = 12.sp)
-                if (marks.otherAiring) Text("↪", color = Jc.Focus, fontSize = 12.sp)
-                if (marks.inLibrary) Text("●", color = Jc.Green, fontSize = 12.sp)
-                if (marks.watched) Text("✓", color = Jc.Green, fontSize = 12.sp)
-                ovGame?.let { g -> Text(g.label, color = if (g.final) subColor else Jc.Recording, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false) }
-                if (sub != null) Text(sub, color = subColor, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (!compact) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    CellMarks(marks, ovGame, subColor)
+                    if (sub != null) Text(sub, color = subColor, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
         }
     }
+}
+
+/** A guide cell's marks: skipped, another airing, in the library, watched, and a late game's clock. */
+@Composable
+private fun CellMarks(
+    marks: Marks,
+    ovGame: com.mackandall.jdvr.data.OverrunGame?,
+    subColor: Color,
+) {
+    if (marks.skipped) Text("■", color = Jc.Amber, fontSize = 12.sp)
+    if (marks.otherAiring) Text("↪", color = Jc.Focus, fontSize = 12.sp)
+    if (marks.inLibrary) Text("●", color = Jc.Green, fontSize = 12.sp)
+    if (marks.watched) Text("✓", color = Jc.Green, fontSize = 12.sp)
+    ovGame?.let { g -> Text(g.label, color = if (g.final) subColor else Jc.Recording, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false) }
 }
 
 // Channels JDVR's guide colours.
@@ -1613,7 +1705,8 @@ internal fun estuaryGenreColour(p: Program): Color {
 
 /** What OK opens on [p] when it doesn't watch: the programme panel, and its main choices (Watch only while on). */
 private fun panelHint(p: Program, store: Boolean = false): String =
-    "OK: " + listOfNotNull(if (p.isOn()) "watch" else null, "record", if (p.isOn()) null else "other airings", "favourites", if (store) "store" else null)
+    // NextPVR's panel has no Recording Favourites and no archive ("store").
+    "OK: " + listOfNotNull(if (p.isOn()) "watch" else null, "record", if (p.isOn()) null else "other airings", if (Jdvr.isNextPvr) null else "favourites", if (store && !Jdvr.isNextPvr) "store" else null)
         .joinToString(", ")
 
 /** What OK does on [p] while a channel plays in the guide's picture, or when OK watches (null: the usual hint). */
@@ -1621,9 +1714,11 @@ private fun liveHint(
     p: Program,
     live: com.mackandall.jdvr.player.MainPicture?,
 ): String? {
+    // Nothing to record or look up: OK only watches.
+    if (p.noGuide) return if (p.channelId == live?.channelId) "OK  Full screen" else "OK  Watch"
     // Settings › Guide › OK on a programme on now: Watch the channel (hold OK for its actions).
     val okWatch = Jdvr.prefs.guideOkWatch && p.isOn()
-    if (live == null) return if (okWatch) "OK  Watch · hold OK  record · favourites" else null
+    if (live == null) return if (okWatch) "OK  Watch · hold OK  record" + (if (Jdvr.isNextPvr) "" else " · favourites") else null
     return when {
         p.channelId == live.channelId && p.isOn() -> "OK  Full screen · " + (if (okWatch) "hold OK  record · " else "") + "Back  " + if (Jdvr.prefs.guideBack == com.mackandall.jdvr.data.Prefs.FULL) "Full screen" else "Stop playing"
         okWatch -> "OK  Watch · hold OK  watch here · record"

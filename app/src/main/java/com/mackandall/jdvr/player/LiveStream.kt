@@ -110,7 +110,16 @@ internal class LiveStream(
         private set
     private var directStartedAt by mutableLongStateOf(0L)
     private var hlsStartedAt by mutableStateOf<Long?>(null)
+
+    // Where pause and rewind go: Jellyfin's HLS copy, or NextPVR's buffer file (found once the stream plays).
+    private var copyUrl by mutableStateOf<String?>(null)
     private var swapJob: Job? = null
+
+    // Where the buffer file last ended (it's reopened there; ending at the same spot again: it stopped growing).
+    private var lastEnd = -1L
+
+    // How far the buffer file has played (sampled every 2 s): the player can say 0 at its end.
+    private var copyPlayedTo = 0L
 
     // What this start opened (each Try again or reconnect is a new start), to close when it ends.
     private var opened: LivePlayback? = null
@@ -118,7 +127,18 @@ internal class LiveStream(
     /** Nothing in the way of the picture (no tuners-busy list, no error). */
     override val showing get() = busy == null && error == null
 
-    val canHls get() = playback?.hlsUrl != null && hlsStartedAt != null
+    val canHls get() = copyUrl != null && hlsStartedAt != null
+
+    // NextPVR: its buffer file for this stream, once the tuner is writing it (both begin at tune-in).
+    private suspend fun findCopy(
+        p: LivePlayback,
+        notThis: String? = null,
+    ) {
+        val url = Jdvr.backend.liveCopyUrl(p, notThis) ?: return
+        if (playback?.channelId != p.channelId) return
+        copyUrl = url
+        hlsStartedAt = directStartedAt
+    }
 
     /** A fresh start of the channel, by itself; false once the tries are used up (the error then shows). */
     fun reconnect(why: String): Boolean {
@@ -182,12 +202,16 @@ internal class LiveStream(
                 player.prepare()
                 directStartedAt = android.os.SystemClock.elapsedRealtime()
                 onHls = p.hlsUrl == p.url
+                copyUrl = p.hlsUrl
+                hlsStartedAt = null
                 p.hlsUrl?.takeIf { !onHls }?.let { hls ->
                     launch {
                         hlsStartedAt = android.os.SystemClock.elapsedRealtime()
                         Jdvr.backend.warmHls(hls)
                     }
                 }
+                // NextPVR's buffer file belongs to the main picture's timeshift session.
+                if (p.hlsUrl == null && Jdvr.backend.liveCopyIsFile && slot == 0) launch { findCopy(p) }
                 var reported = false
                 if (report()) {
                     Jdvr.backend.reportStart(p)
@@ -239,6 +263,7 @@ internal class LiveStream(
             delay(2000)
             val playing = player.playWhenReady && pausedAt == null && !tuning && showing
             val pos = player.currentPosition
+            if (onHls && pos > 0) copyPlayedTo = pos
             val now = android.os.SystemClock.elapsedRealtime()
             if (!playing || pos != lastPos) {
                 lastPos = pos
@@ -267,7 +292,10 @@ internal class LiveStream(
     // How far behind live the picture is. Jellyfin's live HLS has no programme date-times, so the
     // player's own live offset is unknown: the copy's end (its duration so far) is live instead.
     override fun behindLiveMs(): Long =
-        if (onHls) {
+        if (onHls && Jdvr.backend.liveCopyIsFile) {
+            // A buffer file from tune-in: its position is the time since then.
+            (android.os.SystemClock.elapsedRealtime() - directStartedAt - player.currentPosition).coerceAtLeast(0)
+        } else if (onHls) {
             player.currentLiveOffset.takeIf { it != C.TIME_UNSET }
                 ?: player.duration.takeIf { it != C.TIME_UNSET }?.let { (it - player.currentPosition).coerceAtLeast(0) }
                 ?: 0L
@@ -288,16 +316,33 @@ internal class LiveStream(
         positionMs: Long,
         play: Boolean,
     ) {
-        val url = playback?.hlsUrl ?: return
-        player.setMediaItem(MediaItem.fromUri(url), positionMs)
+        val url = copyUrl ?: return
+        // Leaving the live stream: it stays open (NextPVR would drop the buffer with it).
+        if (!onHls && slot == 0) Jdvr.backend.holdLive(true)
+        // NextPVR's buffer is one file, opened anywhere: start (and rewind) on the full picture at or
+        // before the moment, or the first pictures are broken (green while paused, a hitch on Play).
+        if (Jdvr.backend.liveCopyIsFile) player.setSeekParameters(androidx.media3.exoplayer.SeekParameters.PREVIOUS_SYNC)
+        player.setMediaItem(MediaItem.fromUri(Jdvr.backend.liveCopyOpenUrl(url)), positionMs)
         player.playWhenReady = play
         player.prepare()
         onHls = true
+        copyPlayedTo = positionMs
+    }
+
+    // A buffer file plays on past the size it was opened at, but seeks only within it: further on,
+    // open it again there.
+    private fun seekCopy(positionMs: Long) {
+        val openedTo = player.duration
+        if (Jdvr.backend.liveCopyIsFile && openedTo != C.TIME_UNSET && positionMs > openedTo - 1000) {
+            switchToHls(positionMs, play = pausedAt == null)
+        } else {
+            player.seekTo(positionMs)
+        }
     }
 
     override fun rewind() {
         when {
-            onHls -> player.seekTo((player.currentPosition - 10_000).coerceAtLeast(0))
+            onHls -> seekCopy((player.currentPosition - 10_000).coerceAtLeast(0))
             canHls -> switchToHls(hlsPositionOf(player.currentPosition - 10_000), play = pausedAt == null)
             slot > 0 -> ui.flash("Rewind isn't available on this picture: it has no buffer of its own on this server. Pause works.", 4000)
             else -> ui.flash("Rewind isn't available on this channel.")
@@ -308,12 +353,25 @@ internal class LiveStream(
     // Back to live: the direct stream again (truly live, not the HLS copy's few seconds behind).
     override fun toLive() {
         val p = playback ?: return
-        if (onHls && p.hlsUrl != p.url) {
+        if (onHls && copyUrl != p.url) {
+            // NextPVR: a fresh live stream starts a fresh buffer (the old one goes with the held stream).
+            if (slot == 0) Jdvr.backend.holdLive(false)
+            player.setSeekParameters(androidx.media3.exoplayer.SeekParameters.DEFAULT)
             player.setMediaItem(MediaItem.fromUri(p.url))
             player.playWhenReady = true
             player.prepare()
             directStartedAt = android.os.SystemClock.elapsedRealtime()
             onHls = false
+            // A new buffer: where the old one ended says nothing about it.
+            lastEnd = -1L
+            copyPlayedTo = 0L
+            if (Jdvr.backend.liveCopyIsFile) {
+                // The old buffer is still listed for a few seconds before NextPVR deletes it.
+                val old = copyUrl
+                copyUrl = null
+                hlsStartedAt = null
+                scope.launch { findCopy(p, notThis = old) }
+            }
         } else {
             player.seekToDefaultPosition()
             player.play()
@@ -322,11 +380,30 @@ internal class LiveStream(
         ui.showTransport()
     }
 
+    /**
+     * The player reached the end. The buffer file reads on as it grows, so this is it having stopped
+     * growing for a while: open it again (or, within 10 s of live, go live; further back, going live
+     * would skip programme). If it ends again at the same spot, the server let the tuner go: live again.
+     */
+    fun copyEnded() {
+        if (!onHls || !Jdvr.backend.liveCopyIsFile) return
+        val at = player.currentPosition.takeIf { it > 0 } ?: copyPlayedTo
+        val stuck = lastEnd >= 0 && at >= lastEnd && at - lastEnd < 1000
+        lastEnd = at
+        val behind = android.os.SystemClock.elapsedRealtime() - directStartedAt - at
+        if (stuck || behind <= 10_000) {
+            lastEnd = -1L
+            toLive()
+        } else {
+            switchToHls(at, play = pausedAt == null)
+        }
+    }
+
     override fun forward() {
         if (!onHls) return
         // No further than live: within 30 s of it, back to the live stream itself.
         if (behindLiveMs() <= 30_000) return toLive()
-        player.seekTo(player.currentPosition + 30_000)
+        seekCopy(player.currentPosition + 30_000)
         ui.showTransport("30 s ▶▶")
     }
 

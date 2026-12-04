@@ -480,7 +480,7 @@ private fun EpisodePane(
 ) {
     Column(modifier.background(Jc.Panel.seeThrough(0.9f), RoundedCornerShape(12.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         AsyncImage(
-            model = Jdvr.backend.imageUrl(e.id, 300),
+            model = Jdvr.backend.wideImageUrl(e.id, 300),
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier =
@@ -606,14 +606,14 @@ private fun TilesView(
     val start = remember(season) { FocusRequester() }
     LaunchedEffect(season) { start.tryFocus() }
 
-    // The picture behind: the show's backdrop; without one, the focused recording's picture, once
-    // focus has rested a moment (no flicker while moving along the row).
+    // The picture behind: the show's backdrop; on NextPVR (no show item) the focused recording's
+    // fanart, once focus has rested a moment (no flicker while moving along the row).
     var artFor by remember { mutableStateOf<UUID?>(null) }
     LaunchedEffect(focusedId) {
         if (artFor != null) kotlinx.coroutines.delay(300)
         artFor = focusedId
     }
-    val artId = backdrop ?: artFor
+    val artId = backdrop ?: artFor?.takeIf { Jdvr.isNextPvr }
 
     Box(Modifier.fillMaxSize()) {
         FadingBackdrop(
@@ -756,7 +756,7 @@ private fun EpisodeCard(
             scale = ClickableSurfaceDefaults.scale(focusedScale = 1.1f),
         ) {
             Box(Modifier.fillMaxSize()) {
-                AsyncImage(model = Jdvr.backend.imageUrl(e.id, 300), contentDescription = e.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                AsyncImage(model = Jdvr.backend.wideImageUrl(e.id, 300), contentDescription = e.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                 movingFor(e.id.toString())?.let { MovingOverlay(it) } ?: cuttingFor(e.id.toString())?.let { CuttingOverlay(it) }
                 e.episode?.let {
                     Text(

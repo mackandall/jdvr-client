@@ -11,6 +11,7 @@ import com.mackandall.jdvr.data.ItemDetails
 import com.mackandall.jdvr.data.Jdvr
 import com.mackandall.jdvr.data.Program
 import com.mackandall.jdvr.data.attempt
+import com.mackandall.jdvr.data.attemptQuietly
 import com.mackandall.jdvr.data.attemptResult
 import com.mackandall.jdvr.data.plainId
 import com.mackandall.jdvr.ui.time
@@ -41,6 +42,9 @@ internal class LiveOverlays(
     // The programme's full panel (Info): details plus Record, series, favourites, watched…
     var infoOpen by mutableStateOf(false)
 
+    // The favourites bar across the top (▲, as set in Settings › Live TV, or the Favourites button).
+    var favouritesOpen by mutableStateOf(false)
+
     // The info bars show until then.
     var osdUntil by mutableLongStateOf(System.currentTimeMillis() + 6000)
     var lastKeyAt by mutableLongStateOf(System.currentTimeMillis())
@@ -53,7 +57,7 @@ internal class LiveOverlays(
     // Picture in picture's channel list, menu or a question of its has the remote.
     var pictureOpen by mutableStateOf(false)
 
-    val anyPanel get() = actionsOpen || miniOpen || infoOpen || pictureOpen
+    val anyPanel get() = actionsOpen || miniOpen || infoOpen || pictureOpen || favouritesOpen
 
     // The info bars are up for pause, rewind or a skip (the slim strip's, Settings › Live TV), and what it did.
     var osdTransport by mutableStateOf(false)
@@ -113,7 +117,15 @@ internal class LiveInfo {
         private set
     private var recordArmedUntil = 0L
 
-    fun channel(id: UUID) = channels.firstOrNull { it.id == id }
+    // Every channel, for one outside the group picked (a favourite, the last channel): asked for once needed.
+    private var allChannels by mutableStateOf<List<Channel>>(emptyList())
+
+    fun channel(id: UUID) = channels.firstOrNull { it.id == id } ?: allChannels.firstOrNull { it.id == id }
+
+    /** Makes sure [channel] knows [id] when it isn't in the group picked. */
+    suspend fun loadChannel(id: UUID) {
+        if (channel(id) == null) attempt { Jdvr.backend.allChannels() }?.let { allChannels = it }
+    }
 
     /** The programme on now really records (not just JellyDVR Live's buffer). */
     fun realRecording(channelId: UUID): Boolean = buffers.currentBuffer()?.kept == true || channel(channelId)?.now?.let { it.timerId != null && it.id.toString().plainId() !in bufferIds } == true
@@ -151,9 +163,12 @@ internal class LiveInfo {
         val earlier = programAt(channelId, watching)?.covers(watching) == false
         if (!ended && !earlier) return
         checkedAt = ms
-        if (ended) loadChannels()
+        if (ended) {
+            loadChannels()
+            if (channels.none { it.id == channelId }) attempt { Jdvr.backend.allChannels() }?.let { allChannels = it }
+        }
         if (earlier || ended) {
-            attempt { Jdvr.backend.programs(listOf(channelId), watching.minusHours(1), LocalDateTime.now()) }?.let { around = it }
+            attemptQuietly { Jdvr.backend.programs(listOf(channelId), watching.minusHours(1), LocalDateTime.now()) }?.let { around = it }
         }
     }
 
@@ -172,7 +187,8 @@ internal class LiveInfo {
         nowDetails = null
         nextUp = null
         val now = channel(channelId)?.now ?: return
-        nowDetails = attempt { Jdvr.backend.details(now.id) }
+        // Quietly: NextPVR has no programme details, and each tune would log that.
+        nowDetails = attemptQuietly { Jdvr.backend.details(now.id) }
         nextUp = attempt { Jdvr.backend.programs(listOf(channelId), now.end, now.end.plusHours(3)) }?.firstOrNull { !it.start.isBefore(now.end) }
     }
 

@@ -33,11 +33,70 @@ data class Program(
     val year: Int? = null,
     val rating: String? = null,
     val genres: List<String> = emptyList(),
+    // A stand-in for a channel with no guide data (see [noGuide]): OK on it watches the channel.
+    val noGuide: Boolean = false,
 ) {
     val isRecording: Boolean get() = timerId != null
     val seasonEpisode: String? get() = if (season != null && episode != null) "S$season:E$episode" else null
 
     fun isOn(at: LocalDateTime = LocalDateTime.now()) = !start.isAfter(at) && end.isAfter(at)
+
+    companion object {
+        /**
+         * A "No guide data" entry filling [from]–[to] on a channel the guide has nothing for (an IPTV
+         * channel without listings): something to land on and press OK to watch.
+         */
+        fun noGuide(
+            channelId: UUID,
+            from: LocalDateTime,
+            to: LocalDateTime,
+        ) = Program(
+            id = UUID.nameUUIDFromBytes("noguide:$channelId:$from".toByteArray()),
+            channelId = channelId,
+            name = "No guide data",
+            rawEpisodeTitle = null,
+            start = from,
+            end = to,
+            overview = "No listings here for this channel. OK watches it.",
+            isMovie = false,
+            isSeries = false,
+            isRepeat = false,
+            season = null,
+            episode = null,
+            timerId = null,
+            seriesTimerId = null,
+            noGuide = true,
+        )
+
+        /**
+         * One channel's [programs] with every stretch of [from]–[to] they leave empty filled by a
+         * [noGuide] entry: listings that stop early, start late or have a hole leave nothing to land
+         * on there either. Gaps of a few minutes (a listing's rounding) stay as they are.
+         */
+        fun fillGaps(
+            programs: List<Program>,
+            channelId: UUID,
+            from: LocalDateTime,
+            to: LocalDateTime,
+        ): List<Program> {
+            val sorted = programs.sortedBy { it.start }
+            val gaps = mutableListOf<Program>()
+            var at = from
+
+            fun gapUntil(end: LocalDateTime) {
+                if (java.time.Duration.between(at, end).toMinutes() >= MIN_GAP_MINUTES) gaps += noGuide(channelId, at, end)
+            }
+            for (p in sorted) {
+                if (!p.end.isAfter(from) || !p.start.isBefore(to)) continue
+                if (p.start.isAfter(at)) gapUntil(p.start)
+                if (p.end.isAfter(at)) at = p.end
+            }
+            if (at.isBefore(to)) gapUntil(to)
+            return (sorted + gaps).sortedBy { it.start }
+        }
+
+        private const val MIN_GAP_MINUTES = 5L
+    }
 }
 
 /** Everything needed to play a live channel and to tell Jellyfin about it. */

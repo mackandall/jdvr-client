@@ -46,6 +46,7 @@ import com.mackandall.jdvr.data.Jdvr
 import com.mackandall.jdvr.data.MarkSymbols
 import com.mackandall.jdvr.data.Program
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import timber.log.Timber
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -98,7 +99,19 @@ internal fun ChannelSchedule(
     onLoaded: (List<Program>) -> Unit = {},
     // A programme to bring on screen (picked in the menu's "more" list).
     scrollTo: UUID? = null,
+    // Watch the channel (the header's button: the way to a channel with no guide data).
+    onWatch: () -> Unit = {},
 ) {
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    // A favourite channel? (null until known, or where favourites can't be changed from here.)
+    var favourite by remember(channel.id) { mutableStateOf<Boolean?>(null) }
+    var favNote by remember(channel.id) { mutableStateOf<String?>(null) }
+    LaunchedEffect(channel.id) {
+        favourite =
+            com.mackandall.jdvr.data.attempt {
+                if (Jdvr.backend.canChangeFavourites()) Jdvr.backend.favouriteChannels().any { it.id == channel.id } else null
+            }
+    }
     BackHandler(enabled = !actionsOpen) { onClose() }
     var programs by remember(channel.id) { mutableStateOf<List<Program>?>(null) }
     var error by remember(channel.id) { mutableStateOf<String?>(null) }
@@ -158,10 +171,27 @@ internal fun ChannelSchedule(
                     Text(channel.name, color = Jc.Text, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
-            Column {
+            Column(Modifier.weight(1f, fill = false)) {
                 Text("${channel.number} ${channel.name}", color = Jc.Title, fontSize = 28.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("Coming up on this channel · OK: watch, record, favourites · Back: the guide", color = Jc.Muted, fontSize = 15.sp)
+                Text(favNote ?: if (Jdvr.isNextPvr) "Coming up on this channel · OK: watch, record · Back: the guide" else "Coming up on this channel · OK: watch, record, favourites · Back: the guide", color = if (favNote != null) Jc.Text else Jc.Muted, fontSize = 15.sp)
             }
+            // Watch: also the way in when there's nothing listed to focus.
+            val noLines = programs != null && lines.isEmpty() || error != null
+            Button("Watch", compact = true, modifier = if (noLines) Modifier.focusRequester(entry) else Modifier) { onWatch() }
+            favourite?.let { on ->
+                Button(if (on) "★ Remove from favourites" else "☆ Add to favourites", compact = true) {
+                    scope.launch {
+                        val done = com.mackandall.jdvr.data.attempt { Jdvr.backend.setFavouriteChannel(channel.id, !on) } != null
+                        if (done) favourite = !on
+                        favNote = if (!done) "Couldn't change the favourites" else if (on) "Taken out of the favourites" else "Added to the favourites"
+                        kotlinx.coroutines.delay(3000)
+                        favNote = null
+                    }
+                }
+            }
+        }
+        LaunchedEffect(programs != null && lines.isEmpty() || error != null) {
+            if (programs != null && lines.isEmpty() || error != null) entry.focusSoon()
         }
         error?.let { Text(it, color = Jc.Amber, fontSize = 15.sp) }
         if (programs == null) {
@@ -169,7 +199,7 @@ internal fun ChannelSchedule(
             return@Column
         }
         if (lines.isEmpty()) {
-            Text("No guide data for this channel.", color = Jc.Muted, fontSize = 16.sp)
+            Text("No guide data for this channel. Watch plays it.", color = Jc.Muted, fontSize = 16.sp)
             return@Column
         }
         LazyColumn(state = listState, contentPadding = PaddingValues(bottom = 40.dp, end = 20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {

@@ -215,8 +215,9 @@ fun RecordingActions(
     }
     // Comskip's tools, as in the web client's item menu (users allowed to edit recordings).
     // Comskip: scan, or remove what a scan found (in case it shouldn't have run); the button
-    // follows the item's status, and while a scan runs it checks back until it's done.
-    if (editTools && cut == null) {
+    // follows the item's status, and while a scan runs it checks back until it's done. NextPVR:
+    // the Comskip scanner beside it, when it's there and the marks are its own.
+    if ((editTools || (Jdvr.isNextPvr && tools && commercials != null)) && cut == null) {
         val c = commercials
         // The button changes (scan → scanning → remove): focus stays on it rather than jumping away.
         val comFocus =

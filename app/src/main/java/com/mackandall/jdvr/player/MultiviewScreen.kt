@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.common.util.UnstableApi
 import androidx.tv.material3.Text
+import com.mackandall.jdvr.data.Jdvr
 import com.mackandall.jdvr.ui.Button
 import com.mackandall.jdvr.ui.Jc
 import com.mackandall.jdvr.ui.ignoreOpeningOk
@@ -336,9 +337,12 @@ private fun BoxScope.TileMenu(
             }
         }
         val other = if (Multiview.mode == MultiviewMode.TV) MultiviewMode.SERVER else MultiviewMode.TV
-        Button(if (other == MultiviewMode.SERVER) "Let the server make the pictures" else "Let this TV make the pictures", modifier = Modifier.fillMaxWidth()) {
-            Multiview.switchMode(other)
-            onClose()
+        // NextPVR has no server Multiview, so there's nothing to switch to.
+        if (!Jdvr.isNextPvr) {
+            Button(if (other == MultiviewMode.SERVER) "Let the server make the pictures" else "Let this TV make the pictures", modifier = Modifier.fillMaxWidth()) {
+                Multiview.switchMode(other)
+                onClose()
+            }
         }
         Button("Close Multiview", modifier = Modifier.fillMaxWidth()) { onExit() }
     }
