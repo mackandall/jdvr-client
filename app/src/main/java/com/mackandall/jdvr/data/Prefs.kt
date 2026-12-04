@@ -151,6 +151,15 @@ class Prefs(
         p.edit().putString("favouritesFallback", v).apply()
     }
 
+    /** The speaker sound plays whenever JDVR is open with nothing playing (false: only while paused). */
+    var speakerNudgeAnywhere by mutableStateOf(p.getBoolean("speakerNudgeAnywhere", false))
+        private set
+
+    fun changeSpeakerNudgeAnywhere(v: Boolean) {
+        speakerNudgeAnywhere = v
+        p.edit().putBoolean("speakerNudgeAnywhere", v).apply()
+    }
+
     /** Guide and search: a programme's actions "docked" on the right, or "floating" in the middle. */
     var programActions by mutableStateOf(p.getString("programActions", DOCKED) ?: DOCKED)
         private set

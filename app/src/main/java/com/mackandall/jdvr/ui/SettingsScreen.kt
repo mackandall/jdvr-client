@@ -418,11 +418,19 @@ fun SettingsScreen(
             selected = prefs.pauseAwakeMinutes,
         ) { prefs.changePauseAwakeMinutes(it) }
         Options(
-            label = "Keep a speaker on while paused",
-            help = "Some Bluetooth speakers and soundbars switch themselves off after a while with no sound. While paused (and the screen is on), play a faint low sound for a second this often to keep them on.",
+            label = "Keep a speaker on",
+            help = "Some Bluetooth speakers and soundbars switch themselves off after a while with no sound. Play a faint low sound for a second after this long without any, to keep them on.",
             options = listOf(Opt(0, "Off"), Opt(5, "Every 5 minutes"), Opt(10, "Every 10 minutes")),
             selected = prefs.speakerNudgeMinutes,
         ) { prefs.changeSpeakerNudgeMinutes(it) }
+        if (prefs.speakerNudgeMinutes > 0) {
+            Options(
+                label = "Speaker sound plays",
+                help = "While paused: only with something paused and the screen on. Whenever JDVR is open: also in menus, the guide and anywhere else nothing is playing, as long as JDVR is on screen.",
+                options = listOf(Opt(false, "While paused"), Opt(true, "Whenever JDVR is open")),
+                selected = prefs.speakerNudgeAnywhere,
+            ) { prefs.changeSpeakerNudgeAnywhere(it) }
+        }
         Section("Picture in picture")
         Options(
             label = "Corner",

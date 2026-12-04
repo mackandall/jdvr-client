@@ -61,8 +61,9 @@ internal fun rememberKeepAwake(player: Player): Boolean {
     }
     // A Bluetooth speaker that switches itself off after a while with no sound: a faint second of it now and then.
     val nudgeMinutes = Jdvr.prefs.speakerNudgeMinutes
-    LaunchedEffect(player, paused && pausedAwake, nudgeMinutes) {
-        if (!(paused && pausedAwake) || nudgeMinutes <= 0) return@LaunchedEffect
+    LaunchedEffect(player, paused && pausedAwake, nudgeMinutes, Jdvr.prefs.speakerNudgeAnywhere) {
+        // With "whenever JDVR is open", SpeakerKeepAlive covers pauses too.
+        if (!(paused && pausedAwake) || nudgeMinutes <= 0 || Jdvr.prefs.speakerNudgeAnywhere) return@LaunchedEffect
         while (true) {
             delay(nudgeMinutes * 60_000L)
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { playFaintTone() }
@@ -70,6 +71,43 @@ internal fun rememberKeepAwake(player: Player): Boolean {
     }
     return playing || (paused && pausedAwake)
 }
+
+/**
+ * Settings' speaker sound "whenever JDVR is open": while JDVR is on screen (started), a faint second of
+ * sound once nothing has played for the chosen minutes, in menus, the guide or paused alike.
+ */
+@Composable
+internal fun SpeakerKeepAlive() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    var started by remember(lifecycle) { mutableStateOf(lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) }
+    DisposableEffect(lifecycle) {
+        val o = androidx.lifecycle.LifecycleEventObserver { _, _ -> started = lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) }
+        lifecycle.addObserver(o)
+        onDispose { lifecycle.removeObserver(o) }
+    }
+    val minutes = Jdvr.prefs.speakerNudgeMinutes
+    val anywhere = Jdvr.prefs.speakerNudgeAnywhere
+    LaunchedEffect(started, minutes, anywhere) {
+        if (!started || !anywhere || minutes <= 0) return@LaunchedEffect
+        val audio = context.getSystemService(android.media.AudioManager::class.java) ?: return@LaunchedEffect
+        var quietSince = System.currentTimeMillis()
+        while (true) {
+            delay(SPEAKER_CHECK_MS)
+            val now = System.currentTimeMillis()
+            when {
+                // Something is playing (JDVR or not): that keeps the speaker on by itself.
+                audio.isMusicActive -> quietSince = now
+                now - quietSince >= minutes * 60_000L -> {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { playFaintTone() }
+                    quietSince = System.currentTimeMillis()
+                }
+            }
+        }
+    }
+}
+
+private const val SPEAKER_CHECK_MS = 15_000L
 
 private const val TONE_RATE = 48_000
 
