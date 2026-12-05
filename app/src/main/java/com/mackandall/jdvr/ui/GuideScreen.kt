@@ -206,6 +206,9 @@ internal fun GuideScreen(
     val channelSchedule = Jdvr.prefs.guideChannelSchedule
     val tileFocus = remember { mutableMapOf<UUID, FocusRequester>() }
     var tileFocused by remember { mutableStateOf<UUID?>(null) }
+    // Back from a channel's schedule is putting focus on this channel's logo: focus passing
+    // through the title row's buttons meanwhile mustn't scroll the guide to the top.
+    var restoringTo by remember { mutableStateOf<UUID?>(null) }
     val listState =
         androidx.compose.foundation.lazy
             .rememberLazyListState()
@@ -582,10 +585,20 @@ internal fun GuideScreen(
         scheduleScrollTo = null
         returnTo = null
         programs[ch.id].orEmpty().firstOrNull { it.end.isAfter(onAt()) }?.let { focused = it }
+        restoringTo = ch.id
         guideScope.launch {
-            repeat(20) {
-                delay(50)
-                if (tileFocus[ch.id]?.tryFocus() == true && tileFocused == ch.id) return@launch
+            try {
+                // Its row on screen first (the logo can't take focus until it's drawn).
+                channels?.indexOfFirst { it.id == ch.id }?.takeIf { it >= 0 }?.let { i ->
+                    delay(16)
+                    listState.scrollToItem((i - 2).coerceAtLeast(0))
+                }
+                repeat(20) {
+                    delay(50)
+                    if (tileFocus[ch.id]?.tryFocus() == true && tileFocused == ch.id) return@launch
+                }
+            } finally {
+                restoringTo = null
             }
         }
     }
@@ -771,7 +784,7 @@ internal fun GuideScreen(
                                                 .padding(bottom = 2.dp)
                                                 .focusRequester(groupFocus)
                                                 .then(way)
-                                                .onFocusChanged { if (it.isFocused) guideScope.launch { listState.scrollToItem(0) } }
+                                                .onFocusChanged { if (it.isFocused && restoringTo == null) guideScope.launch { listState.scrollToItem(0) } }
                                                 .then(downToFirstRow),
                                     ) {
                                         Jdvr.prefs.changeChannelGroup(groups[(groups.indexOf(shown) + 1) % groups.size])
@@ -787,7 +800,7 @@ internal fun GuideScreen(
                                             .focusRequester(hoursFocus)
                                             // Not until the programmes are in: opening, focus is for the grid (it took this button, drawn unfocused).
                                             .focusProperties { canFocus = loaded != null }
-                                            .onFocusChanged { if (it.isFocused) guideScope.launch { listState.scrollToItem(0) } }
+                                            .onFocusChanged { if (it.isFocused && restoringTo == null) guideScope.launch { listState.scrollToItem(0) } }
                                             .then(downToFirstRow),
                                 ) {
                                     val options = com.mackandall.jdvr.data.Prefs.GUIDE_HOURS

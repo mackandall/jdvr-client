@@ -387,6 +387,7 @@ fun HomeScreen(
                                         onClick = { weekOpen = true },
                                         focus = weatherFocus,
                                         leftmost = !showLive,
+                                        canFocus = loaded,
                                     )
                                 }
                                 val wn = animatedWeight(if (showNow) 2f else 0f, instant = !settled)

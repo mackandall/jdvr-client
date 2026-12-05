@@ -262,6 +262,9 @@ fun WeatherTile(
     onClick: (() -> Unit)? = null,
     focus: androidx.compose.ui.focus.FocusRequester? = null,
     leftmost: Boolean = false,
+    // Not until Home has loaded: opening, focus is for Watch live (drawn a moment later), and the
+    // tile, first on screen, took it.
+    canFocus: Boolean = true,
 ) {
     if (onClick != null) {
         Surface(
@@ -269,7 +272,10 @@ fun WeatherTile(
             modifier =
                 modifier
                     .then(if (focus != null) Modifier.focusRequester(focus) else Modifier)
-                    .then(if (leftmost) Modifier.focusProperties { left = androidx.compose.ui.focus.FocusRequester.Cancel } else Modifier),
+                    .focusProperties {
+                        this.canFocus = canFocus
+                        if (leftmost) left = androidx.compose.ui.focus.FocusRequester.Cancel
+                    },
             shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(14.dp)),
             colors = ClickableSurfaceDefaults.colors(containerColor = background, focusedContainerColor = background, contentColor = Jc.Text, focusedContentColor = Jc.Text),
             border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(2.dp, Jc.Focus))),
