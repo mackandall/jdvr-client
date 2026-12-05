@@ -3,11 +3,14 @@ package com.mackandall.jdvr.ui
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -16,14 +19,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.graphicsLayer
@@ -32,7 +39,9 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -45,6 +54,8 @@ import com.mackandall.jdvr.data.Jdvr
 import com.mackandall.jdvr.data.Library
 import com.mackandall.jdvr.data.Prefs
 import com.mackandall.jdvr.data.attempt
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -87,467 +98,545 @@ fun SettingsScreen(
     }
     // Back from the Menu page: focus where it was opened from.
     androidx.compose.runtime.LaunchedEffect(Unit) { if (cameBack) menuButton.tryFocus() }
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 28.dp, top = 24.dp, end = 28.dp, bottom = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Text("Settings", color = Jc.Title, fontSize = 28.sp, fontWeight = FontWeight.SemiBold)
-        Spacer(6)
-        Section("Appearance")
-        // OK on Theme opens the gallery (Gemstone's colours are on its card there).
-        var gallery by remember { mutableStateOf(false) }
-        Options(
-            label = "Theme",
-            help = "The colours of the whole app. Ode to Emby's Apple is light: frosted panels on a soft backdrop. Paper and Daylight are light and plain. SageTV and SageTV Gemstone also change Home into their main menu.",
-            options = Palettes.map { Opt(it.key, it.name + if (it.style == UiStyle.Gem) " · ${gemFor(prefs.gem).name}" else "") },
-            selected = paletteFor(prefs.theme).key,
-            modifier = Modifier.focusRequester(entry),
-            onOpen = { gallery = true },
-        ) { prefs.changeTheme(it) }
-        if (gallery) ThemeGallery(onDismiss = { gallery = false })
-        // Also under Menu: the same setting, kept per theme.
-        IconStripOption()
-        if (paletteFor(prefs.theme).let { it.light && it.wash }) {
-            Options(
-                label = "Backdrop",
-                help = "The soft colour behind the screens.",
-                options = Washes.map { Opt(it.key, it.name) },
-                selected = washFor(prefs.wash).key,
-            ) { prefs.changeWash(it) }
-        }
-        Section("Guide")
-        Options(
-            label = "Programme details",
-            help = "Below or above the guide (a band with the programme's picture, so the guide uses the full width), or beside it.",
-            options = listOf(Opt(Prefs.BOTTOM, "Below the guide"), Opt(Prefs.TOP, "Above the guide"), Opt(Prefs.SIDE, "Beside the guide")),
-            selected = prefs.guideInfo,
-        ) { prefs.changeGuideInfo(it) }
-        if (prefs.guideInfo == Prefs.SIDE) {
-            Options(
-                label = "Details beside the guide",
-                help = "Which side of the grid the details go.",
-                options = listOf(Opt(Prefs.RIGHT, "On the right"), Opt(Prefs.LEFT, "On the left")),
-                selected = prefs.guideSide,
-            ) { prefs.changeGuideSide(it) }
-        }
-        Options(
-            label = "CH+ / CH− in the guide",
-            help = "How far one press of Channel up or down (or Page up or down) moves through the channels. A screenful keeps the last row of the old page in sight.",
-            options = Prefs.GUIDE_PAGE_ROWS.map { Opt(it, if (it == 0) "A screenful" else "$it channels") },
-            selected = prefs.guidePageRows,
-        ) { prefs.changeGuidePageRows(it) }
-        Options(
-            label = "Holding CH+ / CH−",
-            help = "Speeds up: held down, it moves twice as far after about a second and four times as far after about two, for long channel lists.",
-            options = listOf(Opt(false, "Steady"), Opt(true, "Speeds up")),
-            selected = prefs.guideFastHold,
-        ) { prefs.changeGuideFastHold(it) }
-        Options(
-            label = "Back in the guide",
-            help = "Scrolled down the channels, Back first goes to the top channel at what's on now; Back again leaves the guide.",
-            options = listOf(Opt(true, "To the top first"), Opt(false, "Leaves the guide")),
-            selected = prefs.guideBackTop,
-        ) { prefs.changeGuideBackTop(it) }
-        Options(
-            label = "OK on a programme on now",
-            help = "Watch the channel: one press tunes it; hold OK (or press Menu) for its actions. Programmes later on still open their actions.",
-            options = listOf(Opt(false, "Show its actions"), Opt(true, "Watch the channel")),
-            selected = prefs.guideOkWatch,
-        ) { prefs.changeGuideOkWatch(it) }
-        Options(
-            label = "Keep playing in the guide",
-            help = "Back from live TV opens the guide with the channel still playing in the details picture. Off: the player stops, as before.",
-            options = listOf(Opt(true, "On"), Opt(false, "Off")),
-            selected = prefs.guideKeepPlaying,
-        ) { prefs.changeGuideKeepPlaying(it) }
-        if (prefs.guideKeepPlaying) {
-            Options(
-                label = "Sound in the guide",
-                help = "While the channel plays in the guide's picture.",
-                options = listOf(Opt(Prefs.ON, "On"), Opt(Prefs.LOWER, "Lower"), Opt(Prefs.MUTE, "Mute")),
-                selected = prefs.guideSound,
-            ) { prefs.changeGuideSound(it) }
-            Options(
-                label = "Back in the guide while playing",
-                help = "Stop playing: the picture goes back to the programme's art and the tuner is freed. Full screen again: back to the channel (Back there stops it).",
-                options = listOf(Opt(Prefs.STOP, "Stop playing"), Opt(Prefs.FULL, "Full screen again")),
-                selected = prefs.guideBack,
-            ) { prefs.changeGuideBack(it) }
-        }
-        Options(
-            label = "Hours shown",
-            help = "How much of the evening the guide spans. Wider guides fit more on screen with narrower cells; ⏪/⏩ or the Hours button in the guide change it too.",
-            options = Prefs.GUIDE_HOURS.map { Opt(it, if (it == 2) "2 hours" else "$it hours") },
-            selected = prefs.guideHours,
-        ) { prefs.changeGuideHours(it) }
-        Options(
-            label = "Programme names",
-            help = "In narrow cells: shortened to fit (“Law & Order: Special Victims Unit” → “L&O: SVU”), or cut off with “…”. The details always show the full title.",
-            options = listOf(Opt(true, "Shorten to fit"), Opt(false, "Full names")),
-            selected = prefs.guideShortNames,
-        ) { prefs.changeGuideShortNames(it) }
-        Options(
-            label = "Rows",
-            help = "How many channels fit on screen. Standard: about 4, each programme's title with its episode below. Medium: about 6, the same in shorter rows with a slimmer details band. Compact: about 8, the title alone. More of each when the details are beside the guide.",
-            options = listOf(Opt(Prefs.ROWS_STANDARD, "Standard"), Opt(Prefs.ROWS_MEDIUM, "Medium"), Opt(Prefs.ROWS_COMPACT, "Compact")),
-            selected = prefs.guideRows,
-        ) { prefs.changeGuideRows(it) }
-        Options(
-            label = "Channel column",
-            help = "What stands for each channel at the left of the guide. Number or logo alone makes the column narrower, with more room for programmes. A channel without a logo shows its name.",
-            options = listOf(Opt(Prefs.CH_BOTH, "Number and logo"), Opt(Prefs.CH_NUMBER, "Number"), Opt(Prefs.CH_LOGO, "Logo")),
-            selected = prefs.guideChannels,
-        ) { prefs.changeGuideChannels(it) }
-        Options(
-            label = "Recordings later",
-            help = "A red tab at the end of a channel's row: how many of its recordings come after the hours shown, and when the next starts.",
-            options = listOf(Opt(true, "Show"), Opt(false, "Hide")),
-            selected = prefs.guideLaterTabs,
-        ) { prefs.changeGuideLaterTabs(it) }
-        Options(
-            label = "Channel schedule",
-            help = "◄ from what's on now stops on the channel's logo first (◄ again for the menu); OK there lists everything coming up on that channel, day by day. Off: ◄ from now goes straight to the menu.",
-            options = listOf(Opt(true, "On the channel logo"), Opt(false, "Off")),
-            selected = prefs.guideChannelSchedule,
-        ) { prefs.changeGuideChannelSchedule(it) }
-        Options(
-            label = "Programme actions",
-            help = "What OK on a programme opens (in the guide and in search): a panel on the right, ◄ back to the guide; or a card in the middle over the dimmed guide, like the other menus.",
-            options = listOf(Opt(Prefs.DOCKED, "Docked on the right"), Opt(Prefs.FLOATING, "Floating")),
-            selected = if (prefs.programActions == Prefs.FLOATING) Prefs.FLOATING else Prefs.DOCKED,
-        ) { prefs.changeProgramActions(it) }
-        Options(
-            label = "Background art",
-            help = "Rest on a programme and its picture fades in behind the guide, which turns see-through. Off keeps the plain dark guide.",
-            options = listOf(Opt(0, "Off")) + (2..5).map { Opt(it, "After $it s") },
-            selected = prefs.guideArtSeconds,
-        ) { prefs.changeGuideArtSeconds(it) }
-        LiveTvSettings()
-        Section("Recordings")
-        Options(
-            label = "Record series",
-            help = "Show the series options first (which episodes, which channel, padding, how many to keep), or set it up straight away with the server's defaults.",
-            options = listOf(Opt(true, "Show the options first"), Opt(false, "Set it up straight away")),
-            selected = prefs.seriesOptionsFirst,
-        ) { prefs.changeSeriesOptionsFirst(it) }
-        Options(
-            label = "More seasons on the server",
-            help = "On a recorded show's page, below its recordings: every season of the show on the server (TV library included). OK opens the show at that season.",
-            options = listOf(Opt(true, "On"), Opt(false, "Off")),
-            selected = prefs.moreSeasons,
-        ) { prefs.changeMoreSeasons(it) }
-        Options(
-            label = "Commercials",
-            help = "Found by Comskip, also while a programme is still recording.",
-            options = SkipOptions,
-            selected = prefs.commercialSkip,
-        ) { prefs.changeCommercialSkip(it) }
-        Options(
-            label = "Intros, recaps and previews",
-            help = "Found by Intro Skipper.",
-            options = SkipOptions,
-            selected = prefs.introSkip,
-        ) { prefs.changeIntroSkip(it) }
-        Options(
-            label = "Progress bar",
-            help = "The watched part of the player's bar. Silver keeps it apart from the amber commercial marks; a white tick shows where you are.",
-            options = listOf(Opt(true, "Silver"), Opt(false, "Theme colour")),
-            selected = prefs.progressSilver,
-        ) { prefs.changeProgressSilver(it) }
-        // NextPVR has no problems list (JellyDVR Schedule's alerts), so nothing to set there.
-        if (!Jdvr.isNextPvr) {
-            Section("Problems")
-            // Failed or short recordings, a stuck tuner, a full drive: how they reach this TV.
-            val serverWay = if (OpenProblems.serverPopup) "pop up" else "quiet"
-            Options(
-                label = "Show problems",
-                help =
-                    "Pop up: a window when the app opens or wakes. Quiet: no window; a count on Problems in the menu, " +
-                        "a mark on the left edge of the screen and the Needs attention tile on Home. Silent: nothing shows; " +
-                        "they're still listed below. Each TV keeps its own choice.",
-                options =
-                    listOf(
-                        Opt("", "As the server says ($serverWay)"),
-                        Opt(Prefs.PROBLEMS_POPUP, "Pop up"),
-                        Opt(Prefs.PROBLEMS_QUIET, "Quiet"),
-                        Opt(Prefs.PROBLEMS_SILENT, "Silent"),
-                    ),
-                selected = prefs.problemsShow,
-            ) { prefs.changeProblemsShow(it) }
-            if (OpenProblems.mode == Prefs.PROBLEMS_QUIET) {
-                Options(
-                    label = "Failed recordings",
-                    help = "When nothing at all was recorded: still pop up a window (and a banner while watching, if the server allows it), or only count it like the rest.",
-                    options = listOf(Opt(false, "Count only"), Opt(true, "Still pop up")),
-                    selected = prefs.problemsPopupFailed,
-                ) { prefs.changeProblemsPopupFailed(it) }
+    // Sections by use, most-used first, with related ones as sub-headings. The jump row stays at
+    // the top: ◄ ► along it, OK goes to that section's first option, ▲ from a section's first option
+    // comes back to it, and Back from the list goes to it (Back again leaves Settings).
+    val scroll = rememberScrollState()
+    val scope = rememberCoroutineScope()
+    val chips = remember { JumpSections.associate { it.first to FocusRequester() } }
+    val firsts = remember { JumpSections.associate { it.first to FocusRequester() } }
+    val tops = remember { mutableStateMapOf<String, Int>() }
+    var viewport by remember { mutableStateOf(0) }
+    var inRow by remember { mutableStateOf(false) }
+    var jumpedTo by remember { mutableStateOf<String?>(null) }
+    // The section on screen: the last whose heading is above the top third. At the page's end
+    // (where a short section's heading can't reach the top): the one jumped to if its heading
+    // shows, else About.
+    val here by remember {
+        derivedStateOf {
+            if (scroll.maxValue in 1..scroll.value) {
+                jumpedTo?.takeIf { (tops[it] ?: -1) >= scroll.value } ?: JumpSections.last().first
+            } else {
+                JumpSections.lastOrNull { (tops[it.first] ?: Int.MAX_VALUE) <= scroll.value + viewport / 3 }?.first ?: JumpSections.first().first
             }
-            Choice(
-                label = "Problems list",
-                help = "Every open problem and what cleared this week.",
-                value = if (OpenProblems.count > 0) "${OpenProblems.count} open · Open…" else "Open…",
-            ) { onOpenProblems() }
         }
-        Section("Menu")
-        Choice(
-            label = "Menu entries",
-            help = "Their order, which are shown, the Libraries group, where Settings, Sign out and Exit go, and the icons beside them.",
-            value = "Arrange…",
-            modifier = Modifier.focusRequester(menuButton),
-        ) { menuPage = true }
-        Options(
-            label = "Navigation sounds",
-            help = "Android TV's own ticks as you move and press OK, as on the TV's home screen. They follow the TV's System sounds (Settings › Device preferences › Sound on the TV); never over a picture.",
-            options = listOf(Opt(true, "Follow the TV"), Opt(false, "Off")),
-            selected = prefs.navSounds,
-        ) { prefs.changeNavSounds(it) }
-        Section("Home")
-        // Home's tiles: a preset, or each one On, Off or (two of them) Auto.
-        val preset = prefs.homePreset()
-        Options(
-            label = "Home layout",
-            help = "Calm: the last channel, what records next and new recordings, plus what's recording or needs attention only when there is some. Standard adds the weather. Everything shows every tile, the tuners too.",
-            options =
-                Prefs.HOME_PRESETS.keys.map { k ->
-                    Opt(
-                        k,
-                        when (k) {
-                            Prefs.CALM -> "Calm"
-                            Prefs.STANDARD -> "Standard"
-                            Prefs.EVERYTHING -> "Everything"
-                            else -> k
-                        },
-                    )
-                },
-            selected = preset,
-            otherLabel = "Your own",
-        ) { it?.let(prefs::applyHomePreset) }
-        val webRows = !Jdvr.isNextPvr && prefs.homeRows == Prefs.ROWS_WEB
-        if (!Jdvr.isNextPvr) {
-            Options(
-                label = "Rows under the tiles",
-                help = "Like Jellyfin's web Home: its sections in the order set in the web client's Settings › Home (My media, Continue watching, Next up, Recently added in each library), less libraries left out of Latest there; new recordings get \"N new\" on the Recordings row. JDVR's own: New recordings under the tiles, then a Recently added row per library.",
-                options = listOf(Opt(Prefs.ROWS_WEB, "Like the web"), Opt(Prefs.ROWS_OWN, "JDVR's own")),
-                selected = prefs.homeRows,
-            ) { prefs.changeHomeRows(it) }
+    }
+
+    fun first(key: String): Modifier = Modifier.focusRequester(firsts.getValue(key)).focusProperties { up = chips.getValue(key) }
+
+    fun jump(key: String) {
+        jumpedTo = key
+        scope.launch {
+            // About has nothing to focus: the end of the page, the row keeps focus.
+            if (key == "about") {
+                scroll.animateScrollTo(scroll.maxValue)
+            } else {
+                // Focus first: the TV scrolls a focused row a third of the way down, so once that
+                // has settled, bring the section's heading up under the row.
+                firsts.getValue(key).tryFocus()
+                delay(32)
+                snapshotFlow { scroll.isScrollInProgress }.first { !it }
+                scroll.animateScrollTo(tops[key] ?: 0)
+            }
         }
-        if (webRows) {
-            Choice(
-                label = "Home rows",
-                help = "Which of the web Home's rows show under the tiles (My media, Continue watching, Next up, Recently added in each library), and New recordings.",
-                value = "Choose…",
-                modifier = Modifier.focusRequester(rowsButton),
-            ) { rowsPage = true }
-        }
-        listOf(
-            Triple("live", "Back to live", false),
-            Triple("weather", "Weather tile", false),
-            Triple("now", "Recording now", true),
-            Triple("next", "Recording next", false),
-            Triple("attention", "Needs attention", true),
-            Triple("tuners", "Tuners and recordings drive", false),
-        ).plus(
-            // Following the web, New recordings and the rows are on their own page (Home rows…).
-            if (webRows) emptyList() else listOf(Triple("fresh", "New recordings", false), Triple("libraries", "Recently added in each library", false)),
-        ).forEach { (key, label, auto) ->
-            val v = prefs.homeTile(key)
-            Options(
-                label = label,
-                help =
-                    if (key == "libraries") {
-                        "A row per library under Home, newest first, like the web client's home page (▼ from New recordings). Choose which libraries below (a library holding the recordings folder repeats New recordings); ones hidden from the menu are left out."
-                    } else if (auto) {
-                        "Auto: only while there is something to show. The other tiles grow into the room it leaves."
-                    } else {
-                        "Turned off, the other tiles grow into the room it leaves."
-                    },
-                options = if (auto) listOf(Opt(Prefs.ON, "On"), Opt(Prefs.AUTO, "Auto"), Opt(Prefs.OFF, "Off")) else listOf(Opt(Prefs.ON, "On"), Opt(Prefs.OFF, "Off")),
-                selected = if (v == Prefs.AUTO || v == Prefs.OFF) v else Prefs.ON,
-            ) { prefs.changeHomeTile(key, it) }
-            // Under the library rows' switch: which libraries get one.
-            if (key == "libraries" && v != Prefs.OFF) {
-                libraries.filter { it.id.toString() !in prefs.hiddenLibraries }.inMenuOrder().forEach { lib ->
-                    val id = lib.id.toString()
-                    Options(
-                        label = "   ${lib.name}",
-                        help = "Its Recently added row on Home.",
-                        options = listOf(Opt(true, "Row"), Opt(false, "No row")),
-                        selected = id !in prefs.homeHiddenLibraries,
-                    ) { if (it != (id !in prefs.homeHiddenLibraries)) prefs.toggleHomeLibrary(id) }
+    }
+    androidx.activity.compose.BackHandler(enabled = !inRow) { chips.getValue(here).tryFocus() }
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 28.dp, top = 20.dp, end = 28.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Text("Settings", color = Jc.Title, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
+            Row(
+                Modifier
+                    .weight(1f)
+                    .onFocusChanged { inRow = it.hasFocus }
+                    .horizontalScroll(rememberScrollState())
+                    .padding(vertical = 4.dp, horizontal = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                JumpSections.forEachIndexed { i, (key, name) ->
+                    JumpChip(
+                        name = name,
+                        marked = key == here,
+                        modifier = Modifier.focusRequester(chips.getValue(key)).then(if (i == 0) Modifier.focusRequester(entry) else Modifier),
+                    ) { jump(key) }
                 }
             }
         }
-        Options(
-            label = "Weather",
-            help = "Today's weather and a sky to match behind Home (from Open-Meteo: only your town is sent).",
-            options = listOf(Opt(true, "Shown"), Opt(false, "Off")),
-            selected = prefs.weatherOn,
-        ) { prefs.changeWeatherOn(it) }
-        Options(
-            label = "Temperature",
-            help = "Degrees Fahrenheit or Celsius.",
-            options = listOf(Opt(true, "°F"), Opt(false, "°C")),
-            selected = prefs.fahrenheit,
-        ) { prefs.changeFahrenheit(it) }
-        TownRow()
-        CalendarRows()
-        Section("Playback")
-        Options(
-            label = "Subtitles",
-            help = "Closed captions or subtitles when something starts, if it has any. The player's Subtitles button switches them any time.",
-            options = listOf(Opt(Prefs.ON, "On when available"), Opt(Prefs.OFF, "Off")),
-            selected = if (prefs.subtitles == Prefs.ON) Prefs.ON else Prefs.OFF,
-        ) { prefs.changeSubtitles(it) }
-        Options(
-            label = "Teletext colours",
-            help = "Teletext subtitles (Australia, Europe) can put each speaker in a colour; yellow and green are hard to read on a bright picture. White shows every line white on a black box.",
-            options = listOf(Opt(false, "White"), Opt(true, "Broadcast colours")),
-            selected = prefs.teletextColours,
-        ) { prefs.changeTeletextColours(it) }
-        Options(
-            label = "Info box at the top",
-            help = "While live TV, a recording, a show or a movie plays: what it is, when it aired, and what's next, at the top whenever the info bar shows. The player's Info button opens the full details either way.",
-            options = listOf(Opt(true, "On"), Opt(false, "Off")),
-            selected = prefs.infoBoxTop,
-        ) { prefs.changeInfoBoxTop(it) }
-        Options(
-            label = "Up next",
-            help = "Near the end of a show's recording or archive episode, a card in the bottom right names the next one: from the credits mark if there is one, else from just before the last commercial break, else from near the end of the file.",
-            options = listOf(Opt(true, "On"), Opt(false, "Off")),
-            selected = prefs.upNext,
-        ) { prefs.changeUpNext(it) }
-        if (prefs.upNext) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .onSizeChanged { viewport = it.height }
+                .verticalScroll(scroll)
+                .padding(start = 28.dp, top = 4.dp, end = 28.dp, bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            fun at(key: String): (Int) -> Unit = { tops[key] = it }
+            Section("Home", at("home"))
+            // Home's tiles: a preset, or each one On, Off or (two of them) Auto.
+            val preset = prefs.homePreset()
             Options(
-                label = "   Play next automatically",
-                help = "The card counts down, then plays the next episode, skipping the last commercials and the padding. OK plays it now, Back hides the card.",
-                options = listOf(5, 10, 15, 20, 30).map { Opt(it, "After $it s") } + Opt(0, "No, wait for OK"),
-                selected = prefs.upNextCountdown,
-            ) { prefs.changeUpNextCountdown(it) }
+                label = "Home layout",
+                help = "Calm: the last channel, what records next and new recordings, plus what's recording or needs attention only when there is some. Standard adds the weather. Everything shows every tile, the tuners too.",
+                options =
+                    Prefs.HOME_PRESETS.keys.map { k ->
+                        Opt(
+                            k,
+                            when (k) {
+                                Prefs.CALM -> "Calm"
+                                Prefs.STANDARD -> "Standard"
+                                Prefs.EVERYTHING -> "Everything"
+                                else -> k
+                            },
+                        )
+                    },
+                selected = preset,
+                otherLabel = "Your own",
+                modifier = first("home"),
+            ) { it?.let(prefs::applyHomePreset) }
+            val webRows = !Jdvr.isNextPvr && prefs.homeRows == Prefs.ROWS_WEB
+            if (!Jdvr.isNextPvr) {
+                Options(
+                    label = "Rows under the tiles",
+                    help = "Like Jellyfin's web Home: its sections in the order set in the web client's Settings › Home (My media, Continue watching, Next up, Recently added in each library), less libraries left out of Latest there; new recordings get \"N new\" on the Recordings row. JDVR's own: New recordings under the tiles, then a Recently added row per library.",
+                    options = listOf(Opt(Prefs.ROWS_WEB, "Like the web"), Opt(Prefs.ROWS_OWN, "JDVR's own")),
+                    selected = prefs.homeRows,
+                ) { prefs.changeHomeRows(it) }
+            }
+            if (webRows) {
+                Choice(
+                    label = "Home rows",
+                    help = "Which of the web Home's rows show under the tiles (My media, Continue watching, Next up, Recently added in each library), and New recordings.",
+                    value = "Choose…",
+                    modifier = Modifier.focusRequester(rowsButton),
+                ) { rowsPage = true }
+            }
+            listOf(
+                Triple("live", "Back to live", false),
+                Triple("weather", "Weather tile", false),
+                Triple("now", "Recording now", true),
+                Triple("next", "Recording next", false),
+                Triple("attention", "Needs attention", true),
+                Triple("tuners", "Tuners and recordings drive", false),
+            ).plus(
+                // Following the web, New recordings and the rows are on their own page (Home rows…).
+                if (webRows) emptyList() else listOf(Triple("fresh", "New recordings", false), Triple("libraries", "Recently added in each library", false)),
+            ).forEach { (key, label, auto) ->
+                val v = prefs.homeTile(key)
+                Options(
+                    label = label,
+                    help =
+                        if (key == "libraries") {
+                            "A row per library under Home, newest first, like the web client's home page (▼ from New recordings). Choose which libraries below (a library holding the recordings folder repeats New recordings); ones hidden from the menu are left out."
+                        } else if (auto) {
+                            "Auto: only while there is something to show. The other tiles grow into the room it leaves."
+                        } else {
+                            "Turned off, the other tiles grow into the room it leaves."
+                        },
+                    options = if (auto) listOf(Opt(Prefs.ON, "On"), Opt(Prefs.AUTO, "Auto"), Opt(Prefs.OFF, "Off")) else listOf(Opt(Prefs.ON, "On"), Opt(Prefs.OFF, "Off")),
+                    selected = if (v == Prefs.AUTO || v == Prefs.OFF) v else Prefs.ON,
+                ) { prefs.changeHomeTile(key, it) }
+                // Under the library rows' switch: which libraries get one.
+                if (key == "libraries" && v != Prefs.OFF) {
+                    libraries.filter { it.id.toString() !in prefs.hiddenLibraries }.inMenuOrder().forEach { lib ->
+                        val id = lib.id.toString()
+                        Options(
+                            label = "   ${lib.name}",
+                            help = "Its Recently added row on Home.",
+                            options = listOf(Opt(true, "Row"), Opt(false, "No row")),
+                            selected = id !in prefs.homeHiddenLibraries,
+                        ) { if (it != (id !in prefs.homeHiddenLibraries)) prefs.toggleHomeLibrary(id) }
+                    }
+                }
+            }
+            SubSection("Weather and calendar")
             Options(
-                label = "   Show it before the last break",
-                help = "A recording's credits run just before its last commercial break: the card shows this long before the break.",
-                options = listOf(20, 30, 40, 60, 90).map { Opt(it, "$it s") },
-                selected = prefs.upNextBeforeBreak,
-            ) { prefs.changeUpNextBeforeBreak(it) }
+                label = "Weather",
+                help = "Today's weather and a sky to match behind Home (from Open-Meteo: only your town is sent).",
+                options = listOf(Opt(true, "Shown"), Opt(false, "Off")),
+                selected = prefs.weatherOn,
+            ) { prefs.changeWeatherOn(it) }
             Options(
-                label = "   Show it before the end",
-                help = "For a file without commercial marks (a cut archive, or one never scanned): this long before its end.",
-                options = listOf(30, 45, 60, 90, 120).map { Opt(it, "$it s") },
-                selected = prefs.upNextBeforeEnd,
-            ) { prefs.changeUpNextBeforeEnd(it) }
+                label = "Temperature",
+                help = "Degrees Fahrenheit or Celsius.",
+                options = listOf(Opt(true, "°F"), Opt(false, "°C")),
+                selected = prefs.fahrenheit,
+            ) { prefs.changeFahrenheit(it) }
+            TownRow()
+            CalendarRows()
+            Section("Guide", at("guide"))
             Options(
-                label = "   Missing episodes",
-                help = "When the next recorded episode isn't the next one (S4:E13 never recorded), the card says so. Play on counts down to it anyway; Wait asks for OK.",
-                options = listOf(Opt(true, "Play on"), Opt(false, "Wait for OK")),
-                selected = prefs.upNextSkipGaps,
-            ) { prefs.changeUpNextSkipGaps(it) }
+                label = "Programme details",
+                help = "Below or above the guide (a band with the programme's picture, so the guide uses the full width), or beside it.",
+                options = listOf(Opt(Prefs.BOTTOM, "Below the guide"), Opt(Prefs.TOP, "Above the guide"), Opt(Prefs.SIDE, "Beside the guide")),
+                selected = prefs.guideInfo,
+                modifier = first("guide"),
+            ) { prefs.changeGuideInfo(it) }
+            if (prefs.guideInfo == Prefs.SIDE) {
+                Options(
+                    label = "Details beside the guide",
+                    help = "Which side of the grid the details go.",
+                    options = listOf(Opt(Prefs.RIGHT, "On the right"), Opt(Prefs.LEFT, "On the left")),
+                    selected = prefs.guideSide,
+                ) { prefs.changeGuideSide(it) }
+            }
             Options(
-                label = "   Still watching?",
-                help = "After this many episodes in a row played with no key pressed, ask before playing another, so a show doesn't play all night.",
-                options = listOf(2, 3, 4, 5).map { Opt(it, "After $it episodes") } + Opt(0, "Never ask"),
-                selected = prefs.stillWatchingAfter,
-            ) { prefs.changeStillWatchingAfter(it) }
+                label = "CH+ / CH− in the guide",
+                help = "How far one press of Channel up or down (or Page up or down) moves through the channels. A screenful keeps the last row of the old page in sight.",
+                options = Prefs.GUIDE_PAGE_ROWS.map { Opt(it, if (it == 0) "A screenful" else "$it channels") },
+                selected = prefs.guidePageRows,
+            ) { prefs.changeGuidePageRows(it) }
+            Options(
+                label = "Holding CH+ / CH−",
+                help = "Speeds up: held down, it moves twice as far after about a second and four times as far after about two, for long channel lists.",
+                options = listOf(Opt(false, "Steady"), Opt(true, "Speeds up")),
+                selected = prefs.guideFastHold,
+            ) { prefs.changeGuideFastHold(it) }
+            Options(
+                label = "Back in the guide",
+                help = "Scrolled down the channels, Back first goes to the top channel at what's on now; Back again leaves the guide.",
+                options = listOf(Opt(true, "To the top first"), Opt(false, "Leaves the guide")),
+                selected = prefs.guideBackTop,
+            ) { prefs.changeGuideBackTop(it) }
+            Options(
+                label = "OK on a programme on now",
+                help = "Watch the channel: one press tunes it; hold OK (or press Menu) for its actions. Programmes later on still open their actions.",
+                options = listOf(Opt(false, "Show its actions"), Opt(true, "Watch the channel")),
+                selected = prefs.guideOkWatch,
+            ) { prefs.changeGuideOkWatch(it) }
+            Options(
+                label = "Keep playing in the guide",
+                help = "Back from live TV opens the guide with the channel still playing in the details picture. Off: the player stops, as before.",
+                options = listOf(Opt(true, "On"), Opt(false, "Off")),
+                selected = prefs.guideKeepPlaying,
+            ) { prefs.changeGuideKeepPlaying(it) }
+            if (prefs.guideKeepPlaying) {
+                Options(
+                    label = "Sound in the guide",
+                    help = "While the channel plays in the guide's picture.",
+                    options = listOf(Opt(Prefs.ON, "On"), Opt(Prefs.LOWER, "Lower"), Opt(Prefs.MUTE, "Mute")),
+                    selected = prefs.guideSound,
+                ) { prefs.changeGuideSound(it) }
+                Options(
+                    label = "Back in the guide while playing",
+                    help = "Stop playing: the picture goes back to the programme's art and the tuner is freed. Full screen again: back to the channel (Back there stops it).",
+                    options = listOf(Opt(Prefs.STOP, "Stop playing"), Opt(Prefs.FULL, "Full screen again")),
+                    selected = prefs.guideBack,
+                ) { prefs.changeGuideBack(it) }
+            }
+            Options(
+                label = "Hours shown",
+                help = "How much of the evening the guide spans. Wider guides fit more on screen with narrower cells; ⏪/⏩ or the Hours button in the guide change it too.",
+                options = Prefs.GUIDE_HOURS.map { Opt(it, if (it == 2) "2 hours" else "$it hours") },
+                selected = prefs.guideHours,
+            ) { prefs.changeGuideHours(it) }
+            Options(
+                label = "Programme names",
+                help = "In narrow cells: shortened to fit (“Law & Order: Special Victims Unit” → “L&O: SVU”), or cut off with “…”. The details always show the full title.",
+                options = listOf(Opt(true, "Shorten to fit"), Opt(false, "Full names")),
+                selected = prefs.guideShortNames,
+            ) { prefs.changeGuideShortNames(it) }
+            Options(
+                label = "Rows",
+                help = "How many channels fit on screen. Standard: about 4, each programme's title with its episode below. Medium: about 6, the same in shorter rows with a slimmer details band. Compact: about 8, the title alone. More of each when the details are beside the guide.",
+                options = listOf(Opt(Prefs.ROWS_STANDARD, "Standard"), Opt(Prefs.ROWS_MEDIUM, "Medium"), Opt(Prefs.ROWS_COMPACT, "Compact")),
+                selected = prefs.guideRows,
+            ) { prefs.changeGuideRows(it) }
+            Options(
+                label = "Channel column",
+                help = "What stands for each channel at the left of the guide. Number or logo alone makes the column narrower, with more room for programmes. A channel without a logo shows its name.",
+                options = listOf(Opt(Prefs.CH_BOTH, "Number and logo"), Opt(Prefs.CH_NUMBER, "Number"), Opt(Prefs.CH_LOGO, "Logo")),
+                selected = prefs.guideChannels,
+            ) { prefs.changeGuideChannels(it) }
+            Options(
+                label = "Recordings later",
+                help = "A red tab at the end of a channel's row: how many of its recordings come after the hours shown, and when the next starts.",
+                options = listOf(Opt(true, "Show"), Opt(false, "Hide")),
+                selected = prefs.guideLaterTabs,
+            ) { prefs.changeGuideLaterTabs(it) }
+            Options(
+                label = "Channel schedule",
+                help = "◄ from what's on now stops on the channel's logo first (◄ again for the menu); OK there lists everything coming up on that channel, day by day. Off: ◄ from now goes straight to the menu.",
+                options = listOf(Opt(true, "On the channel logo"), Opt(false, "Off")),
+                selected = prefs.guideChannelSchedule,
+            ) { prefs.changeGuideChannelSchedule(it) }
+            Options(
+                label = "Programme actions",
+                help = "What OK on a programme opens (in the guide and in search): a panel on the right, ◄ back to the guide; or a card in the middle over the dimmed guide, like the other menus.",
+                options = listOf(Opt(Prefs.DOCKED, "Docked on the right"), Opt(Prefs.FLOATING, "Floating")),
+                selected = if (prefs.programActions == Prefs.FLOATING) Prefs.FLOATING else Prefs.DOCKED,
+            ) { prefs.changeProgramActions(it) }
+            Options(
+                label = "Background art",
+                help = "Rest on a programme and its picture fades in behind the guide, which turns see-through. Off keeps the plain dark guide.",
+                options = listOf(Opt(0, "Off")) + (2..5).map { Opt(it, "After $it s") },
+                selected = prefs.guideArtSeconds,
+            ) { prefs.changeGuideArtSeconds(it) }
+            Section("Live TV", at("live"))
+            LiveTvSettings(first("live"))
+            SubSection("Picture in picture")
+            Options(
+                label = "Corner",
+                help = "Where the second picture sits over live TV (OK › Picture in the player).",
+                options = listOf(Opt("br", "Bottom right"), Opt("tr", "Top right"), Opt("bl", "Bottom left"), Opt("tl", "Top left")),
+                selected = prefs.pipCorner,
+            ) { prefs.changePipCorner(it) }
+            Options(
+                label = "Size",
+                help = "How big the second picture is.",
+                options = listOf(Opt(Prefs.SMALL, "Small"), Opt(Prefs.MEDIUM, "Medium"), Opt(Prefs.LARGE, "Large")),
+                selected = prefs.pipSize,
+            ) { prefs.changePipSize(it) }
+            Options(
+                label = "Border",
+                help = "A light border round the small live pictures: the second picture here and the channel playing on in the guide.",
+                options = listOf(Opt(Prefs.OFF_BORDER, "Off"), Opt(Prefs.THIN_BORDER, "Thin"), Opt(Prefs.MEDIUM_BORDER, "Medium")),
+                selected = prefs.pictureBorder,
+            ) { prefs.changePictureBorder(it) }
+            Options(
+                label = "Hold OK in live TV",
+                help = "With a second picture open, holding OK swaps the two pictures; the sound follows the big one. Off: holding OK is just a press.",
+                options = listOf(Opt(true, "Swap the pictures"), Opt(false, "Off")),
+                selected = prefs.holdOkSwap,
+            ) { prefs.changeHoldOkSwap(it) }
+            SubSection("Multiview")
+            Options(
+                label = "Pictures made by",
+                help = "Several channels at once (OK › Multiview in live TV). This TV: a player per picture, for TVs strong enough (a Shield plays 4). Server: JellyDVR Live combines the channels on the server's GPU into one stream, so even a small stick shows 4. Automatic: the server for every TV but a Shield, when the server can.",
+                options = listOf(Opt(Prefs.MV_AUTO, "Automatic"), Opt(Prefs.MV_TV, "This TV"), Opt(Prefs.MV_SERVER, "Server")),
+                selected = prefs.multiviewMode,
+            ) { prefs.changeMultiviewMode(it) }
+            Options(
+                label = "Most pictures on this TV",
+                help = "When this TV makes the pictures itself. Automatic: 4 on a Shield, 2 on other TVs (an onn stick can't decode more). Raise it if your TV keeps up; lower it if pictures stutter.",
+                options = listOf(Opt(0, "Automatic"), Opt(2, "2"), Opt(3, "3"), Opt(4, "4")),
+                selected = prefs.multiviewMax,
+            ) { prefs.changeMultiviewMax(it) }
+            Section("Recordings", at("recordings"))
+            Options(
+                label = "Record series",
+                help = "Show the series options first (which episodes, which channel, padding, how many to keep), or set it up straight away with the server's defaults.",
+                options = listOf(Opt(true, "Show the options first"), Opt(false, "Set it up straight away")),
+                selected = prefs.seriesOptionsFirst,
+                modifier = first("recordings"),
+            ) { prefs.changeSeriesOptionsFirst(it) }
+            Options(
+                label = "More seasons on the server",
+                help = "On a recorded show's page, below its recordings: every season of the show on the server (TV library included). OK opens the show at that season.",
+                options = listOf(Opt(true, "On"), Opt(false, "Off")),
+                selected = prefs.moreSeasons,
+            ) { prefs.changeMoreSeasons(it) }
+            Options(
+                label = "Commercials",
+                help = "Found by Comskip, also while a programme is still recording.",
+                options = SkipOptions,
+                selected = prefs.commercialSkip,
+            ) { prefs.changeCommercialSkip(it) }
+            Options(
+                label = "Intros, recaps and previews",
+                help = "Found by Intro Skipper.",
+                options = SkipOptions,
+                selected = prefs.introSkip,
+            ) { prefs.changeIntroSkip(it) }
+            Options(
+                label = "Progress bar",
+                help = "The watched part of the player's bar. Silver keeps it apart from the amber commercial marks; a white tick shows where you are.",
+                options = listOf(Opt(true, "Silver"), Opt(false, "Theme colour")),
+                selected = prefs.progressSilver,
+            ) { prefs.changeProgressSilver(it) }
+            // NextPVR has no problems list (JellyDVR Schedule's alerts), so nothing to set there.
+            if (!Jdvr.isNextPvr) {
+                SubSection("Problems")
+                // Failed or short recordings, a stuck tuner, a full drive: how they reach this TV.
+                val serverWay = if (OpenProblems.serverPopup) "pop up" else "quiet"
+                Options(
+                    label = "Show problems",
+                    help =
+                        "Pop up: a window when the app opens or wakes. Quiet: no window; a count on Problems in the menu, " +
+                            "a mark on the left edge of the screen and the Needs attention tile on Home. Silent: nothing shows; " +
+                            "they're still listed below. Each TV keeps its own choice.",
+                    options =
+                        listOf(
+                            Opt("", "As the server says ($serverWay)"),
+                            Opt(Prefs.PROBLEMS_POPUP, "Pop up"),
+                            Opt(Prefs.PROBLEMS_QUIET, "Quiet"),
+                            Opt(Prefs.PROBLEMS_SILENT, "Silent"),
+                        ),
+                    selected = prefs.problemsShow,
+                ) { prefs.changeProblemsShow(it) }
+                if (OpenProblems.mode == Prefs.PROBLEMS_QUIET) {
+                    Options(
+                        label = "Failed recordings",
+                        help = "When nothing at all was recorded: still pop up a window (and a banner while watching, if the server allows it), or only count it like the rest.",
+                        options = listOf(Opt(false, "Count only"), Opt(true, "Still pop up")),
+                        selected = prefs.problemsPopupFailed,
+                    ) { prefs.changeProblemsPopupFailed(it) }
+                }
+                Choice(
+                    label = "Problems list",
+                    help = "Every open problem and what cleared this week.",
+                    value = if (OpenProblems.count > 0) "${OpenProblems.count} open · Open…" else "Open…",
+                ) { onOpenProblems() }
+            }
+            Section("Playback", at("playback"))
+            Options(
+                label = "Subtitles",
+                help = "Closed captions or subtitles when something starts, if it has any. The player's Subtitles button switches them any time.",
+                options = listOf(Opt(Prefs.ON, "On when available"), Opt(Prefs.OFF, "Off")),
+                selected = if (prefs.subtitles == Prefs.ON) Prefs.ON else Prefs.OFF,
+                modifier = first("playback"),
+            ) { prefs.changeSubtitles(it) }
+            Options(
+                label = "Teletext colours",
+                help = "Teletext subtitles (Australia, Europe) can put each speaker in a colour; yellow and green are hard to read on a bright picture. White shows every line white on a black box.",
+                options = listOf(Opt(false, "White"), Opt(true, "Broadcast colours")),
+                selected = prefs.teletextColours,
+            ) { prefs.changeTeletextColours(it) }
+            Options(
+                label = "Info box at the top",
+                help = "While live TV, a recording, a show or a movie plays: what it is, when it aired, and what's next, at the top whenever the info bar shows. The player's Info button opens the full details either way.",
+                options = listOf(Opt(true, "On"), Opt(false, "Off")),
+                selected = prefs.infoBoxTop,
+            ) { prefs.changeInfoBoxTop(it) }
+            Options(
+                label = "Up next",
+                help = "Near the end of a show's recording or archive episode, a card in the bottom right names the next one: from the credits mark if there is one, else from just before the last commercial break, else from near the end of the file.",
+                options = listOf(Opt(true, "On"), Opt(false, "Off")),
+                selected = prefs.upNext,
+            ) { prefs.changeUpNext(it) }
+            if (prefs.upNext) {
+                Options(
+                    label = "   Play next automatically",
+                    help = "The card counts down, then plays the next episode, skipping the last commercials and the padding. OK plays it now, Back hides the card.",
+                    options = listOf(5, 10, 15, 20, 30).map { Opt(it, "After $it s") } + Opt(0, "No, wait for OK"),
+                    selected = prefs.upNextCountdown,
+                ) { prefs.changeUpNextCountdown(it) }
+                Options(
+                    label = "   Show it before the last break",
+                    help = "A recording's credits run just before its last commercial break: the card shows this long before the break.",
+                    options = listOf(20, 30, 40, 60, 90).map { Opt(it, "$it s") },
+                    selected = prefs.upNextBeforeBreak,
+                ) { prefs.changeUpNextBeforeBreak(it) }
+                Options(
+                    label = "   Show it before the end",
+                    help = "For a file without commercial marks (a cut archive, or one never scanned): this long before its end.",
+                    options = listOf(30, 45, 60, 90, 120).map { Opt(it, "$it s") },
+                    selected = prefs.upNextBeforeEnd,
+                ) { prefs.changeUpNextBeforeEnd(it) }
+                Options(
+                    label = "   Missing episodes",
+                    help = "When the next recorded episode isn't the next one (S4:E13 never recorded), the card says so. Play on counts down to it anyway; Wait asks for OK.",
+                    options = listOf(Opt(true, "Play on"), Opt(false, "Wait for OK")),
+                    selected = prefs.upNextSkipGaps,
+                ) { prefs.changeUpNextSkipGaps(it) }
+                Options(
+                    label = "   Still watching?",
+                    help = "After this many episodes in a row played with no key pressed, ask before playing another, so a show doesn't play all night.",
+                    options = listOf(2, 3, 4, 5).map { Opt(it, "After $it episodes") } + Opt(0, "Never ask"),
+                    selected = prefs.stillWatchingAfter,
+                ) { prefs.changeStillWatchingAfter(it) }
+            }
+            Options(
+                label = "Keep the screen on while paused",
+                help = "How long this TV stays awake with live TV, a recording or a movie paused. After that it follows the TV's own screensaver and sleep settings, and live TV stops when the TV sleeps. Always: a still picture stays up for as long as it's paused.",
+                options = listOf(Opt(0, "Off"), Opt(60, "1 hour"), Opt(240, "4 hours"), Opt(Prefs.AWAKE_ALWAYS, "Always")),
+                selected = prefs.pauseAwakeMinutes,
+            ) { prefs.changePauseAwakeMinutes(it) }
+            Options(
+                label = "Keep a speaker on",
+                help = "Some Bluetooth speakers and soundbars switch themselves off after a while with no sound. Play a faint low sound for a second after this long without any, to keep them on.",
+                options = listOf(Opt(0, "Off"), Opt(5, "Every 5 minutes"), Opt(10, "Every 10 minutes")),
+                selected = prefs.speakerNudgeMinutes,
+            ) { prefs.changeSpeakerNudgeMinutes(it) }
+            if (prefs.speakerNudgeMinutes > 0) {
+                Options(
+                    label = "Speaker sound plays",
+                    help = "While paused: only with something paused and the screen on. Whenever JDVR is open: also in menus, the guide and anywhere else nothing is playing, as long as JDVR is on screen.",
+                    options = listOf(Opt(false, "While paused"), Opt(true, "Whenever JDVR is open")),
+                    selected = prefs.speakerNudgeAnywhere,
+                ) { prefs.changeSpeakerNudgeAnywhere(it) }
+            }
+            Section("Menu", at("menu"))
+            Choice(
+                label = "Menu entries",
+                help = "Their order, which are shown, the Libraries group, where Settings, Sign out and Exit go, and the icons beside them.",
+                value = "Arrange…",
+                modifier = first("menu").focusRequester(menuButton),
+            ) { menuPage = true }
+            Options(
+                label = "Navigation sounds",
+                help = "Android TV's own ticks as you move and press OK, as on the TV's home screen. They follow the TV's System sounds (Settings › Device preferences › Sound on the TV); never over a picture.",
+                options = listOf(Opt(true, "Follow the TV"), Opt(false, "Off")),
+                selected = prefs.navSounds,
+            ) { prefs.changeNavSounds(it) }
+            Options(
+                label = "Hold OK on a poster or episode",
+                help = "Off: holding OK is just a press. Quick actions: play, from the start, details, mark watched, and for recordings favourites, archive and delete. The Menu key, where the remote has one, does the same.",
+                options = listOf(Opt(Prefs.HOLD_OFF, "Off"), Opt(Prefs.HOLD_MENU, "Quick actions menu"), Opt(Prefs.HOLD_DETAILS, "Details page")),
+                selected = if (prefs.holdOk == Prefs.HOLD_MENU || prefs.holdOk == Prefs.HOLD_DETAILS) prefs.holdOk else Prefs.HOLD_OFF,
+            ) { prefs.changeHoldOk(it) }
+            Section("Appearance", at("appearance"))
+            // OK on Theme opens the gallery (Gemstone's colours are on its card there).
+            var gallery by remember { mutableStateOf(false) }
+            Options(
+                label = "Theme",
+                help = "The colours of the whole app. Ode to Emby's Apple is light: frosted panels on a soft backdrop. Paper and Daylight are light and plain. SageTV and SageTV Gemstone also change Home into their main menu.",
+                options = Palettes.map { Opt(it.key, it.name + if (it.style == UiStyle.Gem) " · ${gemFor(prefs.gem).name}" else "") },
+                selected = paletteFor(prefs.theme).key,
+                modifier = first("appearance"),
+                onOpen = { gallery = true },
+            ) { prefs.changeTheme(it) }
+            if (gallery) ThemeGallery(onDismiss = { gallery = false })
+            // Also under Menu: the same setting, kept per theme.
+            IconStripOption()
+            if (paletteFor(prefs.theme).let { it.light && it.wash }) {
+                Options(
+                    label = "Backdrop",
+                    help = "The soft colour behind the screens.",
+                    options = Washes.map { Opt(it.key, it.name) },
+                    selected = washFor(prefs.wash).key,
+                ) { prefs.changeWash(it) }
+            }
+            Section("Server", at("server"))
+            Choice(
+                label = "Server",
+                help = "The servers signed in to before are remembered: pick one to go back to it without signing in, or add another.",
+                value = (if (Jdvr.isNextPvr) "NextPVR – " else "Jellyfin – ") + (Jdvr.servers.firstOrNull { Jdvr.isCurrent(it) }?.name ?: Jdvr.session.serverUrl ?: "?") + " · Switch…",
+                modifier = first("server"),
+            ) { onSwitchServer() }
+            // The server features are Jellyfin plugins; NextPVR has none of them.
+            if (!Jdvr.isNextPvr) {
+                SubSection("Server features")
+                ServerFeaturesList()
+            }
+            Section("About", at("about"))
+            Text(
+                "JDVR ${BuildConfig.VERSION_NAME} · " +
+                    if (Jdvr.isNextPvr) {
+                        "signed in with the PIN to NextPVR at ${Jdvr.session.serverUrl ?: "?"}"
+                    } else {
+                        "signed in as ${Jdvr.session.userName ?: "?"} on ${Jdvr.session.serverUrl ?: "?"}"
+                    },
+                color = Jc.Muted,
+                fontSize = 15.sp,
+            )
         }
-        Options(
-            label = "Keep the screen on while paused",
-            help = "How long this TV stays awake with live TV, a recording or a movie paused. After that it follows the TV's own screensaver and sleep settings, and live TV stops when the TV sleeps. Always: a still picture stays up for as long as it's paused.",
-            options = listOf(Opt(0, "Off"), Opt(60, "1 hour"), Opt(240, "4 hours"), Opt(Prefs.AWAKE_ALWAYS, "Always")),
-            selected = prefs.pauseAwakeMinutes,
-        ) { prefs.changePauseAwakeMinutes(it) }
-        Options(
-            label = "Keep a speaker on",
-            help = "Some Bluetooth speakers and soundbars switch themselves off after a while with no sound. Play a faint low sound for a second after this long without any, to keep them on.",
-            options = listOf(Opt(0, "Off"), Opt(5, "Every 5 minutes"), Opt(10, "Every 10 minutes")),
-            selected = prefs.speakerNudgeMinutes,
-        ) { prefs.changeSpeakerNudgeMinutes(it) }
-        if (prefs.speakerNudgeMinutes > 0) {
-            Options(
-                label = "Speaker sound plays",
-                help = "While paused: only with something paused and the screen on. Whenever JDVR is open: also in menus, the guide and anywhere else nothing is playing, as long as JDVR is on screen.",
-                options = listOf(Opt(false, "While paused"), Opt(true, "Whenever JDVR is open")),
-                selected = prefs.speakerNudgeAnywhere,
-            ) { prefs.changeSpeakerNudgeAnywhere(it) }
-        }
-        Section("Picture in picture")
-        Options(
-            label = "Corner",
-            help = "Where the second picture sits over live TV (OK › Picture in the player).",
-            options = listOf(Opt("br", "Bottom right"), Opt("tr", "Top right"), Opt("bl", "Bottom left"), Opt("tl", "Top left")),
-            selected = prefs.pipCorner,
-        ) { prefs.changePipCorner(it) }
-        Options(
-            label = "Size",
-            help = "How big the second picture is.",
-            options = listOf(Opt(Prefs.SMALL, "Small"), Opt(Prefs.MEDIUM, "Medium"), Opt(Prefs.LARGE, "Large")),
-            selected = prefs.pipSize,
-        ) { prefs.changePipSize(it) }
-        Options(
-            label = "Border",
-            help = "A light border round the small live pictures: the second picture here and the channel playing on in the guide.",
-            options = listOf(Opt(Prefs.OFF_BORDER, "Off"), Opt(Prefs.THIN_BORDER, "Thin"), Opt(Prefs.MEDIUM_BORDER, "Medium")),
-            selected = prefs.pictureBorder,
-        ) { prefs.changePictureBorder(it) }
-        Options(
-            label = "Hold OK in live TV",
-            help = "With a second picture open, holding OK swaps the two pictures; the sound follows the big one. Off: holding OK is just a press.",
-            options = listOf(Opt(true, "Swap the pictures"), Opt(false, "Off")),
-            selected = prefs.holdOkSwap,
-        ) { prefs.changeHoldOkSwap(it) }
-        Section("Multiview")
-        Options(
-            label = "Pictures made by",
-            help = "Several channels at once (OK › Multiview in live TV). This TV: a player per picture, for TVs strong enough (a Shield plays 4). Server: JellyDVR Live combines the channels on the server's GPU into one stream, so even a small stick shows 4. Automatic: the server for every TV but a Shield, when the server can.",
-            options = listOf(Opt(Prefs.MV_AUTO, "Automatic"), Opt(Prefs.MV_TV, "This TV"), Opt(Prefs.MV_SERVER, "Server")),
-            selected = prefs.multiviewMode,
-        ) { prefs.changeMultiviewMode(it) }
-        Options(
-            label = "Most pictures on this TV",
-            help = "When this TV makes the pictures itself. Automatic: 4 on a Shield, 2 on other TVs (an onn stick can't decode more). Raise it if your TV keeps up; lower it if pictures stutter.",
-            options = listOf(Opt(0, "Automatic"), Opt(2, "2"), Opt(3, "3"), Opt(4, "4")),
-            selected = prefs.multiviewMax,
-        ) { prefs.changeMultiviewMax(it) }
-        Section("Remote")
-        Options(
-            label = "Hold OK on a poster or episode",
-            help = "Off: holding OK is just a press. Quick actions: play, from the start, details, mark watched, and for recordings favourites, archive and delete. The Menu key, where the remote has one, does the same.",
-            options = listOf(Opt(Prefs.HOLD_OFF, "Off"), Opt(Prefs.HOLD_MENU, "Quick actions menu"), Opt(Prefs.HOLD_DETAILS, "Details page")),
-            selected = if (prefs.holdOk == Prefs.HOLD_MENU || prefs.holdOk == Prefs.HOLD_DETAILS) prefs.holdOk else Prefs.HOLD_OFF,
-        ) { prefs.changeHoldOk(it) }
-        Section("Server")
-        Choice(
-            label = "Server",
-            help = "The servers signed in to before are remembered: pick one to go back to it without signing in, or add another.",
-            value = (if (Jdvr.isNextPvr) "NextPVR – " else "Jellyfin – ") + (Jdvr.servers.firstOrNull { Jdvr.isCurrent(it) }?.name ?: Jdvr.session.serverUrl ?: "?") + " · Switch…",
-        ) { onSwitchServer() }
-        // The server features are Jellyfin plugins; NextPVR has none of them.
-        if (!Jdvr.isNextPvr) {
-            Section("Server features")
-            ServerFeaturesList()
-        }
-        Section("About")
-        Text(
-            "JDVR ${BuildConfig.VERSION_NAME} · " +
-                if (Jdvr.isNextPvr) {
-                    "signed in with the PIN to NextPVR at ${Jdvr.session.serverUrl ?: "?"}"
-                } else {
-                    "signed in as ${Jdvr.session.userName ?: "?"} on ${Jdvr.session.serverUrl ?: "?"}"
-                },
-            color = Jc.Muted,
-            fontSize = 15.sp,
-        )
     }
 }
 
 /** Settings › Live TV: what ▲ and OK do over the picture, and the favourites bar. */
 @Composable
-private fun LiveTvSettings() {
+private fun LiveTvSettings(firstModifier: Modifier) {
     val prefs = Jdvr.prefs
-    Section("Live TV")
     Options(
         label = "▲ over live TV",
         help = "Next channel: ▲ goes up a channel, as CH+ does. Favourites bar: ▲ opens a row of your favourite channels across the top, with what's on now (also on the Favourites button under OK); ▲ again changes between favourites and recent channels. Nothing: ▲ only shows the info bar. CH+ and CH− change channel whatever this says.",
         options = listOf(Opt(Prefs.UP_CHANNEL, "Next channel"), Opt(Prefs.UP_FAVOURITES, "Favourites bar"), Opt(Prefs.UP_NOTHING, "Nothing")),
         selected = prefs.liveUp,
+        modifier = firstModifier,
     ) { prefs.changeLiveUp(it) }
     Options(
         label = "OK while watching",
@@ -601,9 +690,78 @@ private fun LiveTvSettings() {
 
 private val SkipOptions = listOf(Opt(Prefs.ASK, "Ask (show a Skip button)"), Opt(Prefs.AUTO, "Skip automatically"), Opt(Prefs.OFF, "Don't skip"))
 
+/** Settings' sections, in the jump row's order: key and name. */
+private val JumpSections =
+    listOf(
+        "home" to "Home",
+        "guide" to "Guide",
+        "live" to "Live TV",
+        "recordings" to "Recordings",
+        "playback" to "Playback",
+        "menu" to "Menu",
+        "appearance" to "Appearance",
+        "server" to "Server",
+        "about" to "About",
+    )
+
+/** A section's heading; [onTop] hears where it sits on the page (for the jump row). */
 @Composable
-private fun Section(title: String) {
-    Text(title, color = Jc.Muted, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp))
+private fun Section(
+    title: String,
+    onTop: ((Int) -> Unit)? = null,
+) {
+    Text(
+        title.uppercase(),
+        color = Jc.Muted,
+        fontSize = 15.sp,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = 0.6.sp,
+        modifier =
+            Modifier
+                .padding(top = 12.dp)
+                .then(if (onTop != null) Modifier.onGloballyPositioned { onTop(it.positionInParent().y.toInt()) } else Modifier),
+    )
+}
+
+/** A group inside a section (Weather and calendar under Home, Problems under Recordings…). */
+@Composable
+private fun SubSection(title: String) {
+    Text(title, color = Jc.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
+}
+
+/** One name in the jump row; [marked] is the section on screen. */
+@Composable
+private fun JumpChip(
+    name: String,
+    marked: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier,
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
+        colors =
+            ClickableSurfaceDefaults.colors(
+                containerColor = Jc.Panel,
+                focusedContainerColor = Jc.FocusFill,
+                contentColor = if (marked) Jc.Text else Jc.Muted,
+                focusedContentColor = Jc.Text,
+            ),
+        border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(2.dp, Jc.Focus))),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f),
+    ) {
+        Column(Modifier.padding(start = 11.dp, end = 11.dp, top = 6.dp, bottom = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(name, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+            Box(
+                Modifier
+                    .padding(top = 3.dp)
+                    .width(18.dp)
+                    .height(3.dp)
+                    .background(if (marked) Jc.Focus else androidx.compose.ui.graphics.Color.Transparent, RoundedCornerShape(2.dp)),
+            )
+        }
+    }
 }
 
 @Composable
