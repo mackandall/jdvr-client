@@ -1148,10 +1148,16 @@ private fun CalendarRows() {
         options = listOf(Opt(Prefs.REMIND_CHOSEN, "Chosen events"), Opt(Prefs.REMIND_ALL, "All events"), Opt(Prefs.OFF, "Off")),
         selected = prefs.eventReminders,
     ) { prefs.changeEventReminders(it) }
-    if (prefs.eventReminders != Prefs.OFF) {
+    Options(
+        label = "   Event colours",
+        help = "On Your week. By time: green while an event is ahead, red from its reminder time until it ends, grey once it's over. By calendar: each in its calendar's colour.",
+        options = listOf(Opt(true, "By time"), Opt(false, "By calendar")),
+        selected = prefs.eventTimeColours,
+    ) { prefs.changeEventTimeColours(it) }
+    if (prefs.eventReminders != Prefs.OFF || prefs.eventTimeColours) {
         Options(
             label = "   Remind",
-            help = "How long before the event starts.",
+            help = "How long before an event starts its reminder comes up (and, with colours by time, it turns red).",
             options = listOf(Opt(10, "10 min before"), Opt(15, "15 min"), Opt(30, "30 min"), Opt(60, "1 hour")),
             selected = prefs.reminderMinutes,
         ) { prefs.changeReminderMinutes(it) }

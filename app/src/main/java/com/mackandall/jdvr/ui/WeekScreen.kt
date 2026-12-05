@@ -29,6 +29,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -96,7 +97,46 @@ private fun seePanel() = Jc.Panel.copy(alpha = 0.62f)
 
 private fun seePanel2() = Jc.Panel2.copy(alpha = 0.72f)
 
-private fun eventColor(e: CalendarEvent) = Color(e.color or 0xFF000000.toInt())
+private fun calendarColor(e: CalendarEvent) = Color(e.color or 0xFF000000.toInt())
+
+private val EventAhead = Color(0xFF3FB950)
+private val EventDue = Color(0xFFE5534B)
+private val EventOver = Color(0xFF8E9196)
+
+/** Over: the event has ended (shown grey and dimmed). */
+private fun eventOver(
+    e: CalendarEvent,
+    now: LocalDateTime,
+) = !now.isBefore(e.end)
+
+/**
+ * An event's colour. By time (Settings › Home › Event colours): green until its reminder time, red
+ * from then until it ends, grey after (an all-day event: green through its day). Else its calendar's.
+ */
+private fun eventColor(
+    e: CalendarEvent,
+    now: LocalDateTime,
+): Color {
+    val prefs = Jdvr.prefs
+    if (!prefs.eventTimeColours) return calendarColor(e)
+    return when {
+        eventOver(e, now) -> EventOver
+        !e.allDay && !now.isBefore(e.start.minusMinutes(prefs.reminderMinutes.toLong())) -> EventDue
+        else -> EventAhead
+    }
+}
+
+/** The time now, a fresh one every 20 seconds (so events change colour as the time comes). */
+@Composable
+private fun tickingNow(): LocalDateTime {
+    val now by androidx.compose.runtime.produceState(LocalDateTime.now()) {
+        while (true) {
+            kotlinx.coroutines.delay(20_000)
+            value = LocalDateTime.now()
+        }
+    }
+    return now
+}
 
 private fun local(iso: String): LocalDateTime? = runCatching { LocalDateTime.ofInstant(Instant.parse(iso), ZoneId.systemDefault()) }.getOrNull()
 
@@ -375,8 +415,16 @@ private fun WeekPage(
                     fontSize = 11.sp,
                 )
                 if (eventsByDay.values.any { it.isNotEmpty() }) {
-                    Box(Modifier.padding(start = 8.dp).size(7.dp).background(CalendarBlue, RoundedCornerShape(2.dp)))
-                    Text("Calendar", color = Jc.Muted, fontSize = 11.sp)
+                    if (prefs.eventTimeColours) {
+                        // Events by time: ahead, due (from the reminder time to the end), over.
+                        listOf(EventAhead to "Event ahead", EventDue to "Due now", EventOver to "Over").forEach { (c, label) ->
+                            Box(Modifier.padding(start = 8.dp).size(7.dp).background(c, RoundedCornerShape(2.dp)))
+                            Text(label, color = Jc.Muted, fontSize = 11.sp)
+                        }
+                    } else {
+                        Box(Modifier.padding(start = 8.dp).size(7.dp).background(CalendarBlue, RoundedCornerShape(2.dp)))
+                        Text("Calendar", color = Jc.Muted, fontSize = 11.sp)
+                    }
                 }
             }
             val name = if (focusedDay == today) "today" else focusedDay.format(DateTimeFormatter.ofPattern("EEEE"))
@@ -543,10 +591,11 @@ private fun DayColumn(
             // As many as fit (one line each), the last place saying how many more.
             androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                 val fit = maxOf(1, ((maxHeight.value + 6f) / 32f).toInt())
+                val now = tickingNow()
                 // Recordings and calendar events together, by time; all-day events first.
                 val lines =
-                    events.filter { it.allDay }.map { Triple("All day", it.title, eventColor(it) to true) } +
-                        (items.map { Triple(it.start, it.r.name, Jc.Recording to false) } + events.filter { !it.allDay }.map { Triple(if (it.start.toLocalDate() == date) it.start else date.atStartOfDay(), it.title, eventColor(it) to true) })
+                    events.filter { it.allDay }.map { Triple("All day", it.title, eventColor(it, now) to true) } +
+                        (items.map { Triple(it.start, it.r.name, Jc.Recording to false) } + events.filter { !it.allDay }.map { Triple(if (it.start.toLocalDate() == date) it.start else date.atStartOfDay(), it.title, eventColor(it, now) to true) })
                             .sortedBy { it.first }
                             .map { Triple(it.first.time(), it.second, it.third) }
                 val shown = if (lines.size > fit) lines.take(fit - 1) else lines
@@ -558,7 +607,8 @@ private fun DayColumn(
                             Box(Modifier.padding(top = 4.dp).size(6.dp).background(mark.first, RoundedCornerShape(if (mark.second) 1.dp else 3.dp)))
                             Column {
                                 Text(time, color = Jc.Muted, fontSize = 10.sp, maxLines = 1, lineHeight = 12.sp)
-                                Text(title, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, lineHeight = 15.sp)
+                                // A calendar event that's over: greyed out.
+                                Text(title, color = if (mark.second && mark.first == EventOver && Jdvr.prefs.eventTimeColours) EventOver else Color.Unspecified, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, lineHeight = 15.sp)
                             }
                         }
                     }
@@ -796,13 +846,19 @@ private fun EventRow(
             ),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
     ) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        val now = tickingNow()
+        val over = Jdvr.prefs.eventTimeColours && eventOver(e, now)
+        Row(
+            Modifier.fillMaxWidth().alpha(if (over) 0.5f else 1f).padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             Column(Modifier.width(76.dp)) {
                 val startsToday = e.start.toLocalDate() == date
                 Text(if (e.allDay) "All day" else if (startsToday) e.start.time() else "Continues", fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 if (!e.allDay && e.end.toLocalDate() == date) Text("to ${e.end.time()}", color = Jc.Muted, fontSize = 10.sp)
             }
-            val c = eventColor(e)
+            val c = eventColor(e, now)
             Box(
                 Modifier
                     .width(58.dp)
@@ -814,7 +870,7 @@ private fun EventRow(
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Text(e.title, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 e.location?.let { Text(it, color = Jc.Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                Text(e.calendar.ifBlank { "Calendar" } + (if (Jdvr.prefs.reminds(e.eventId) && !e.allDay) "  ·  reminder ${Jdvr.prefs.reminderMinutes} min before" else ""), color = c, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                Text(e.calendar.ifBlank { "Calendar" } + (if (Jdvr.prefs.reminds(e.eventId) && !e.allDay) "  ·  reminder ${Jdvr.prefs.reminderMinutes} min before" else ""), color = if (Jdvr.prefs.eventTimeColours) calendarColor(e) else c, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
             }
             val h = if (e.allDay || e.start.toLocalDate() != date) null else week?.hourAt(e.start)
             if (h != null) {

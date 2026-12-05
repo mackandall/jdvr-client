@@ -563,6 +563,15 @@ class Prefs(
         p.edit().putString("eventReminders", v).apply()
     }
 
+    /** Calendar events coloured by time (green ahead, red from the reminder time to its end, grey after), or by their calendar. */
+    var eventTimeColours by mutableStateOf(p.getBoolean("eventTimeColours", true))
+        private set
+
+    fun changeEventTimeColours(v: Boolean) {
+        eventTimeColours = v
+        p.edit().putBoolean("eventTimeColours", v).apply()
+    }
+
     fun changeReminderMinutes(v: Int) {
         reminderMinutes = v
         p.edit().putInt("reminderMinutes", v).apply()
