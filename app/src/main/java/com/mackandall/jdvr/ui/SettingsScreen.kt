@@ -288,7 +288,7 @@ fun SettingsScreen(
         val preset = prefs.homePreset()
         Options(
             label = "Home layout",
-            help = "Calm: the last channel, what records next and new recordings, plus what's recording or needs attention only when there is some. Standard adds the weather and the tuners. Everything shows every tile.",
+            help = "Calm: the last channel, what records next and new recordings, plus what's recording or needs attention only when there is some. Standard adds the weather. Everything shows every tile, the tuners too.",
             options =
                 Prefs.HOME_PRESETS.keys.map { k ->
                     Opt(
@@ -354,6 +354,7 @@ fun SettingsScreen(
             selected = prefs.fahrenheit,
         ) { prefs.changeFahrenheit(it) }
         TownRow()
+        CalendarRows()
         Section("Playback")
         Options(
             label = "Subtitles",
@@ -1063,4 +1064,59 @@ private fun IconStripOption() {
         options = listOf(Opt(Prefs.STRIP_HIDDEN, "Hidden until ◄"), Opt(Prefs.STRIP_SHOWN, "Always shown"), Opt(Prefs.STRIP_OFF, "Off")),
         selected = prefs.iconStripMode,
     ) { prefs.changeIconStripMode(it) }
+}
+
+/**
+ * Your week's calendar: the calendars the TV's Google account syncs (Android's calendar store),
+ * each on or off. Hidden on a TV without that store (Fire TV); "Allow…" when the permission
+ * wasn't given.
+ */
+@Composable
+private fun CalendarRows() {
+    val prefs = Jdvr.prefs
+    val context = androidx.compose.ui.platform.LocalContext.current
+    if (!com.mackandall.jdvr.data.TvCalendars.available(context)) return
+    var tick by remember { mutableStateOf(0) }
+    val permitted = remember(tick) { com.mackandall.jdvr.data.TvCalendars.permitted(context) }
+    var calendars by remember { mutableStateOf<List<com.mackandall.jdvr.data.TvCalendar>?>(null) }
+    LaunchedEffect(tick) { calendars = com.mackandall.jdvr.data.TvCalendars.calendars(context) }
+    val ask =
+        androidx.activity.compose.rememberLauncherForActivityResult(
+            androidx.activity.result.contract.ActivityResultContracts
+                .RequestPermission(),
+        ) { tick++ }
+    Options(
+        label = "Calendar",
+        help = "Events from this TV's Google account beside the recordings on Your week (OK on the weather tile). Nothing leaves the TV.",
+        options = listOf(Opt(true, "Shown"), Opt(false, "Off")),
+        selected = prefs.calendarOn,
+    ) {
+        prefs.changeCalendarOn(it)
+        if (it && !permitted) ask.launch(android.Manifest.permission.READ_CALENDAR)
+    }
+    if (!prefs.calendarOn) return
+    if (!permitted) {
+        Choice(
+            label = "   Calendar access",
+            help = "Android asks once whether JDVR may read this TV's calendars.",
+            value = "Allow…",
+        ) {
+            prefs.markCalendarAsked()
+            ask.launch(android.Manifest.permission.READ_CALENDAR)
+        }
+        return
+    }
+    val list = calendars ?: return
+    if (list.isEmpty()) {
+        Text("   No calendars on this TV (it isn't signed in to a Google account).", color = Jc.Muted, fontSize = 15.sp, modifier = Modifier.padding(vertical = 6.dp))
+        return
+    }
+    list.forEach { c ->
+        Options(
+            label = "   " + c.name,
+            help = c.account.ifBlank { "This TV's calendar." } + if (c.holidays) " (holidays: off unless chosen)" else "",
+            options = listOf(Opt(true, "Shown"), Opt(false, "Hidden")),
+            selected = prefs.calendarShown(c),
+        ) { prefs.changeCalendarShown(c, it) }
+    }
 }

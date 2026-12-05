@@ -485,6 +485,42 @@ class Prefs(
         p.edit().putBoolean("fahrenheit", v).apply()
     }
 
+    // Your week's calendar (the TV's Google account, through Android's calendar store): on unless
+    // turned off; the permission is asked the first time Your week opens.
+    var calendarOn by mutableStateOf(p.getBoolean("calendarOn", true))
+        private set
+    var calendarAsked by mutableStateOf(p.getBoolean("calendarAsked", false))
+        private set
+
+    // Calendars chosen differently from the default (holidays off, the rest on): "id=1" / "id=0".
+    var calendarChoices by mutableStateOf(p.getStringSet("calendarChoices", emptySet())?.toSet() ?: emptySet())
+        private set
+
+    fun changeCalendarOn(v: Boolean) {
+        calendarOn = v
+        p.edit().putBoolean("calendarOn", v).apply()
+    }
+
+    fun markCalendarAsked() {
+        calendarAsked = true
+        p.edit().putBoolean("calendarAsked", true).apply()
+    }
+
+    fun calendarShown(c: TvCalendar): Boolean =
+        when {
+            "${c.id}=1" in calendarChoices -> true
+            "${c.id}=0" in calendarChoices -> false
+            else -> !c.holidays
+        }
+
+    fun changeCalendarShown(
+        c: TvCalendar,
+        v: Boolean,
+    ) {
+        calendarChoices = calendarChoices.filterNot { it.startsWith("${c.id}=") }.toSet() + "${c.id}=${if (v) 1 else 0}"
+        p.edit().putStringSet("calendarChoices", calendarChoices).apply()
+    }
+
     // ---- the menu (Settings › Menu) ---------------------------------------------------------
 
     /** The menu's entries in order, by key ([MENU_DEFAULT]); "libraries" is the libraries' place. */

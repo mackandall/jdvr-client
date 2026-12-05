@@ -3,6 +3,7 @@ package com.mackandall.jdvr.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -50,7 +51,9 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import com.mackandall.jdvr.PlayRecording
+import com.mackandall.jdvr.data.CalendarEvent
 import com.mackandall.jdvr.data.Channel
+import com.mackandall.jdvr.data.TvCalendars
 import com.mackandall.jdvr.data.Jdvr
 import com.mackandall.jdvr.data.Program
 import com.mackandall.jdvr.data.Upcoming
@@ -88,6 +91,13 @@ private class WeekItem(
     val channel: Channel?,
 )
 
+// Panels let the day's sky show through (as Home's tiles do).
+private fun seePanel() = Jc.Panel.copy(alpha = 0.62f)
+
+private fun seePanel2() = Jc.Panel2.copy(alpha = 0.72f)
+
+private fun eventColor(e: CalendarEvent) = Color(e.color or 0xFF000000.toInt())
+
 private fun local(iso: String): LocalDateTime? = runCatching { LocalDateTime.ofInstant(Instant.parse(iso), ZoneId.systemDefault()) }.getOrNull()
 
 @Composable
@@ -108,6 +118,31 @@ fun YourWeek(
     var note by remember { mutableStateOf<String?>(null) }
     val symbols = rememberMarkSymbols()
     val scope = rememberCoroutineScope()
+    // The family's calendar (Settings › Home › Calendar): the TV's Google account's calendars, the
+    // permission asked the first time; a TV without Android's calendar store never shows any of it.
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var events by remember { mutableStateOf<List<CalendarEvent>>(emptyList()) }
+    var calendarTick by remember { mutableStateOf(0) }
+    val askCalendar =
+        androidx.activity.compose.rememberLauncherForActivityResult(
+            androidx.activity.result.contract.ActivityResultContracts
+                .RequestPermission(),
+        ) { calendarTick++ }
+    LaunchedEffect(Unit) {
+        if (prefs.calendarOn && !prefs.calendarAsked && TvCalendars.available(context) && !TvCalendars.permitted(context)) {
+            prefs.markCalendarAsked()
+            askCalendar.launch(android.Manifest.permission.READ_CALENDAR)
+        }
+    }
+    LaunchedEffect(calendarTick, prefs.calendarChoices, prefs.calendarOn) {
+        events =
+            if (!prefs.calendarOn || !TvCalendars.permitted(context)) {
+                emptyList()
+            } else {
+                val ids = TvCalendars.calendars(context).filter { prefs.calendarShown(it) }.map { it.id }.toSet()
+                TvCalendars.events(context, ids, LocalDate.now(), 7)
+            }
+    }
 
     LaunchedEffect(Unit) {
         val place = prefs.weatherPlace
@@ -134,6 +169,18 @@ fun YourWeek(
             }.sortedBy { it.start }
         }
     val byDay = items.groupBy { it.start.toLocalDate() }
+    // An event on each day it covers (a weekend trip shows on both days), all-day ones first.
+    val eventsByDay =
+        remember(events, dates) {
+            dates.associateWith { d ->
+                events
+                    .filter { e ->
+                        val last = if (e.allDay || e.end.toLocalTime() == java.time.LocalTime.MIDNIGHT) e.end.minusNanos(1) else e.end
+                        !d.isBefore(e.start.toLocalDate()) && !d.isAfter(last.toLocalDate().coerceAtLeast(e.start.toLocalDate()))
+                    }.sortedWith(compareBy({ !it.allDay }, { it.start }))
+            }
+        }
+    fun hasAny(d: LocalDate) = byDay[d].orEmpty().isNotEmpty() || eventsByDay[d].orEmpty().isNotEmpty()
     val dayFocus = remember { dates.associateWith { FocusRequester() } }
     var focusedDay by remember { mutableStateOf(today) }
     var backTo by remember { mutableStateOf<LocalDate?>(null) }
@@ -153,29 +200,43 @@ fun YourWeek(
             .focusGroup(),
     ) {
         val day = openDay
+        // The sky behind: now's on the week (as on Home), that day's on a day opened in full.
+        week?.let { w ->
+            val d = day?.takeIf { it != today }?.let { o -> w.days.firstOrNull { it.date == o } }
+            val sky = d?.sky ?: w.now.sky
+            val isDay = if (d != null) true else w.now.isDay
+            androidx.compose.animation.Crossfade(sky to isDay, label = "sky") { (s, isD) ->
+                Box(Modifier.fillMaxSize()) {
+                    WeatherPicture(s, isD)
+                    Box(Modifier.fillMaxSize().background(Jc.Ink.copy(alpha = if (Jc.Light) 0.66f else 0.35f)))
+                }
+            }
+        }
         if (day == null) {
             WeekPage(
                 week = week,
                 weatherFailed = weatherFailed,
                 dates = dates,
                 byDay = byDay,
+                eventsByDay = eventsByDay,
                 scheduleLoaded = scheduleLoaded,
                 scheduleFailed = scheduleLoaded && schedule == null,
                 dayFocus = dayFocus,
                 focusedDay = focusedDay,
                 onFocusDay = { focusedDay = it },
-                onOpenDay = { if (byDay[it].orEmpty().isNotEmpty()) openDay = it },
+                onOpenDay = { if (hasAny(it)) openDay = it },
             )
             LaunchedEffect(Unit) {
                 (dayFocus[backTo ?: today] ?: dayFocus[dates.first()])?.focusSoon(1500)
                 backTo = null
             }
         } else {
-            val withItems = dates.filter { byDay[it].orEmpty().isNotEmpty() }
+            val withItems = dates.filter { hasAny(it) }
             DayPage(
                 date = day,
                 week = week,
                 items = byDay[day].orEmpty(),
+                events = eventsByDay[day].orEmpty(),
                 panelOpen = program != null,
                 previous = withItems.lastOrNull { it.isBefore(day) },
                 next = withItems.firstOrNull { it.isAfter(day) },
@@ -240,6 +301,7 @@ private fun WeekPage(
     weatherFailed: Boolean,
     dates: List<LocalDate>,
     byDay: Map<LocalDate, List<WeekItem>>,
+    eventsByDay: Map<LocalDate, List<CalendarEvent>>,
     scheduleLoaded: Boolean,
     scheduleFailed: Boolean,
     dayFocus: Map<LocalDate, FocusRequester>,
@@ -261,6 +323,7 @@ private fun WeekPage(
                     date = date,
                     weather = week?.days?.firstOrNull { it.date == date },
                     items = byDay[date].orEmpty(),
+                    events = eventsByDay[date].orEmpty(),
                     focus = dayFocus[date],
                     modifier = Modifier.weight(1f).fillMaxHeight(),
                     onFocused = { onFocusDay(date) },
@@ -280,9 +343,13 @@ private fun WeekPage(
                     color = if (scheduleFailed) Jc.Amber else Jc.Muted,
                     fontSize = 11.sp,
                 )
+                if (eventsByDay.values.any { it.isNotEmpty() }) {
+                    Box(Modifier.padding(start = 8.dp).size(7.dp).background(CalendarBlue, RoundedCornerShape(2.dp)))
+                    Text("Calendar", color = Jc.Muted, fontSize = 11.sp)
+                }
             }
             val name = if (focusedDay == today) "today" else focusedDay.format(DateTimeFormatter.ofPattern("EEEE"))
-            val hint = if (byDay[focusedDay].orEmpty().isNotEmpty()) "OK  ${name.replaceFirstChar { it.uppercase() }} in full" else "Nothing scheduled"
+            val hint = if (byDay[focusedDay].orEmpty().isNotEmpty() || eventsByDay[focusedDay].orEmpty().isNotEmpty()) "OK  ${name.replaceFirstChar { it.uppercase() }} in full" else "Nothing scheduled"
             Text("◄ ►  Day   ·   $hint   ·   Back  Home", color = Jc.Muted, fontSize = 11.sp)
         }
     }
@@ -308,7 +375,7 @@ private fun NowPanel(
     failed: Boolean,
     modifier: Modifier,
 ) {
-    Column(modifier.background(Jc.Panel, RoundedCornerShape(12.dp)).padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.SpaceBetween) {
+    Column(modifier.background(seePanel(), RoundedCornerShape(12.dp)).padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.SpaceBetween) {
         if (week == null) {
             Text("WEATHER", color = Jc.Muted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             Text(if (failed) (if (Jdvr.prefs.weatherPlace == null) "Set your town in Settings › Home." else "Couldn't load the weather.") else "Loading…", color = Jc.Muted, fontSize = 15.sp)
@@ -361,7 +428,7 @@ private fun HoursPanel(
     week: WeatherWeek?,
     modifier: Modifier,
 ) {
-    Column(modifier.background(Jc.Panel, RoundedCornerShape(12.dp)).padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+    Column(modifier.background(seePanel(), RoundedCornerShape(12.dp)).padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
         val hours = week?.hoursFromNow().orEmpty().take(24)
         Row(Modifier.fillMaxWidth()) {
             Text("NEXT 24 HOURS", color = Jc.Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
@@ -370,7 +437,7 @@ private fun HoursPanel(
         Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             hours.filterIndexed { i, _ -> i % 3 == 0 }.take(8).forEachIndexed { i, h ->
                 Column(
-                    Modifier.weight(1f).fillMaxHeight().background(Jc.Panel2, RoundedCornerShape(8.dp)).padding(vertical = 5.dp),
+                    Modifier.weight(1f).fillMaxHeight().background(seePanel2(), RoundedCornerShape(8.dp)).padding(vertical = 5.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.SpaceBetween,
                 ) {
@@ -385,6 +452,7 @@ private fun HoursPanel(
 }
 
 private val RainBlue = Color(0xFF8FC1EE)
+private val CalendarBlue = Color(0xFF7CC2FF)
 
 /** "Rain ends around 8 PM" / "Rain likely from 3 PM" over the next 24 hours, or nothing. */
 private fun rainSummary(hours: List<WeatherHour>): String? {
@@ -402,6 +470,7 @@ private fun DayColumn(
     date: LocalDate,
     weather: WeatherDay?,
     items: List<WeekItem>,
+    events: List<CalendarEvent>,
     focus: FocusRequester?,
     modifier: Modifier,
     onFocused: () -> Unit,
@@ -415,7 +484,7 @@ private fun DayColumn(
                 .then(if (focus != null) Modifier.focusRequester(focus) else Modifier)
                 .onFocusChanged { if (it.isFocused) onFocused() },
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
-        colors = ClickableSurfaceDefaults.colors(containerColor = Jc.Panel, focusedContainerColor = Jc.FocusFill, contentColor = Jc.Text, focusedContentColor = Jc.Text),
+        colors = ClickableSurfaceDefaults.colors(containerColor = seePanel(), focusedContainerColor = Jc.FocusFill, contentColor = Jc.Text, focusedContentColor = Jc.Text),
         border =
             ClickableSurfaceDefaults.border(
                 border = Border(BorderStroke(2.dp, Jc.Line)),
@@ -443,19 +512,26 @@ private fun DayColumn(
             // As many as fit (one line each), the last place saying how many more.
             androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                 val fit = maxOf(1, ((maxHeight.value + 6f) / 32f).toInt())
-                val shown = if (items.size > fit) items.take(fit - 1) else items
+                // Recordings and calendar events together, by time; all-day events first.
+                val lines =
+                    events.filter { it.allDay }.map { Triple("All day", it.title, eventColor(it) to true) } +
+                        (items.map { Triple(it.start, it.r.name, Jc.Recording to false) } + events.filter { !it.allDay }.map { Triple(if (it.start.toLocalDate() == date) it.start else date.atStartOfDay(), it.title, eventColor(it) to true) })
+                            .sortedBy { it.first }
+                            .map { Triple(it.first.time(), it.second, it.third) }
+                val shown = if (lines.size > fit) lines.take(fit - 1) else lines
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (items.isEmpty()) Text("Nothing scheduled", color = Jc.Muted, fontSize = 12.sp)
-                    shown.forEach { it ->
+                    if (lines.isEmpty()) Text("Nothing scheduled", color = Jc.Muted, fontSize = 12.sp)
+                    shown.forEach { (time, title, mark) ->
                         Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                            Box(Modifier.padding(top = 4.dp).size(6.dp).background(Jc.Recording, RoundedCornerShape(50)))
+                            // A dot for a recording, a small square for a calendar event (in its calendar's colour).
+                            Box(Modifier.padding(top = 4.dp).size(6.dp).background(mark.first, RoundedCornerShape(if (mark.second) 1.dp else 3.dp)))
                             Column {
-                                Text(it.start.time(), color = Jc.Muted, fontSize = 10.sp, maxLines = 1, lineHeight = 12.sp)
-                                Text(it.r.name, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, lineHeight = 15.sp)
+                                Text(time, color = Jc.Muted, fontSize = 10.sp, maxLines = 1, lineHeight = 12.sp)
+                                Text(title, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, lineHeight = 15.sp)
                             }
                         }
                     }
-                    if (items.size > shown.size) Text("+${items.size - shown.size} more", color = Jc.Muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    if (lines.size > shown.size) Text("+${lines.size - shown.size} more", color = Jc.Muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -469,6 +545,7 @@ private fun DayPage(
     date: LocalDate,
     week: WeatherWeek?,
     items: List<WeekItem>,
+    events: List<CalendarEvent>,
     // The programme panel is up: when it closes, focus goes back to the row that opened it.
     panelOpen: Boolean,
     previous: LocalDate?,
@@ -480,7 +557,14 @@ private fun DayPage(
     val prefs = Jdvr.prefs
     val rowFocus = remember(date) { mutableMapOf<String, FocusRequester>() }
     var opened by remember(date) { mutableStateOf<String?>(null) }
-    LaunchedEffect(date) { items.firstOrNull()?.let { rowFocus.getOrPut(it.r.timerId) { FocusRequester() } }?.focusSoon(1500) }
+    // Recordings and events in one list, by time (all-day events first); keys "r…" and "e…".
+    val rows: List<Any> =
+        events.filter { it.allDay } +
+            (items.map { it.start to it } + events.filter { !it.allDay }.map { (if (it.start.toLocalDate() == date) it.start else date.atStartOfDay()) to it })
+                .sortedBy { it.first }
+                .map { it.second }
+    fun keyOf(row: Any) = if (row is WeekItem) "r" + row.r.timerId else "e" + (row as CalendarEvent).key
+    LaunchedEffect(date) { rows.firstOrNull()?.let { rowFocus.getOrPut(keyOf(it)) { FocusRequester() } }?.focusSoon(1500) }
     LaunchedEffect(panelOpen) {
         if (!panelOpen) opened?.let { rowFocus[it] }?.focusSoon(1000)
     }
@@ -511,21 +595,31 @@ private fun DayPage(
             Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
                     Text("THE DAY", color = Jc.Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                    Text(note ?: (items.size.let { "$it recording" + if (it == 1) "" else "s" }), color = if (note != null) Jc.Amber else Jc.Muted, fontSize = 11.sp)
+                    val counts =
+                        listOfNotNull(
+                            items.size.takeIf { it > 0 }?.let { "$it recording" + if (it == 1) "" else "s" },
+                            events.size.takeIf { it > 0 }?.let { "$it event" + if (it == 1) "" else "s" },
+                        ).joinToString(" · ")
+                    Text(note ?: counts, color = if (note != null) Jc.Amber else Jc.Muted, fontSize = 11.sp)
                 }
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(bottom = 8.dp)) {
-                    items(items, key = { it.r.timerId }) { item ->
-                        AgendaRow(item, week, Modifier.focusRequester(rowFocus.getOrPut(item.r.timerId) { FocusRequester() })) {
-                            opened = item.r.timerId
-                            onOpen(item)
+                    items(rows, key = { keyOf(it) }) { row ->
+                        val focus = Modifier.focusRequester(rowFocus.getOrPut(keyOf(row)) { FocusRequester() })
+                        if (row is WeekItem) {
+                            AgendaRow(row, week, focus) {
+                                opened = keyOf(row)
+                                onOpen(row)
+                            }
+                        } else {
+                            EventRow(row as CalendarEvent, date, week, focus)
                         }
                     }
                 }
             }
         }
         Row(Modifier.fillMaxWidth()) {
-            Text("Weather beside each recording is the forecast for when it starts", color = Jc.Muted, fontSize = 11.sp, modifier = Modifier.weight(1f))
-            Text("▲ ▼  Recording   ·   OK  Programme   ·   ◄ ►  Day   ·   Back  Week", color = Jc.Muted, fontSize = 11.sp)
+            Text("Weather beside each item is the forecast for when it starts", color = Jc.Muted, fontSize = 11.sp, modifier = Modifier.weight(1f))
+            Text("▲ ▼  " + (if (events.isEmpty()) "Recording" else "Item") + (if (items.isEmpty()) "" else "   ·   OK  Programme") + "   ·   ◄ ►  Day   ·   Back  Week", color = Jc.Muted, fontSize = 11.sp)
         }
     }
 }
@@ -536,7 +630,7 @@ private fun DayWeather(
     week: WeatherWeek?,
     modifier: Modifier,
 ) {
-    Column(modifier.background(Jc.Panel, RoundedCornerShape(12.dp)).padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier.background(seePanel(), RoundedCornerShape(12.dp)).padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val d = week?.days?.firstOrNull { it.date == date }
         if (week == null || d == null) {
             Text("WEATHER", color = Jc.Muted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
@@ -560,7 +654,7 @@ private fun DayWeather(
         val hours = week.hours.filter { it.time.toLocalDate() == date && it.time.hour in 6..22 && it.time.hour % 2 == 0 && !it.time.isBefore(now.minusHours(1)) }
         hours.forEachIndexed { i, h ->
             Row(
-                Modifier.fillMaxWidth().background(if (i % 2 == 0) Jc.Panel2 else Color.Transparent, RoundedCornerShape(8.dp)).padding(horizontal = 6.dp, vertical = 3.dp),
+                Modifier.fillMaxWidth().background(if (i % 2 == 0) seePanel2() else Color.Transparent, RoundedCornerShape(8.dp)).padding(horizontal = 6.dp, vertical = 3.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(h.time.format(Hour), color = Jc.Muted, fontSize = 11.sp, modifier = Modifier.width(42.dp))
@@ -596,7 +690,7 @@ private fun AgendaRow(
         onClick = onClick,
         modifier = modifier.fillMaxWidth(),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
-        colors = ClickableSurfaceDefaults.colors(containerColor = Jc.Panel, focusedContainerColor = Jc.FocusFill, contentColor = Jc.Text, focusedContentColor = Jc.Text),
+        colors = ClickableSurfaceDefaults.colors(containerColor = seePanel(), focusedContainerColor = Jc.FocusFill, contentColor = Jc.Text, focusedContentColor = Jc.Text),
         border =
             ClickableSurfaceDefaults.border(
                 border = Border(BorderStroke(2.dp, Jc.Line)),
@@ -609,7 +703,7 @@ private fun AgendaRow(
                 Text(item.start.time(), fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 item.end?.let { Text("to ${it.time()}", color = Jc.Muted, fontSize = 10.sp) }
             }
-            Box(Modifier.width(58.dp).height(36.dp).background(Jc.Panel2, RoundedCornerShape(6.dp)).padding(4.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.width(58.dp).height(36.dp).background(seePanel2(), RoundedCornerShape(6.dp)).padding(4.dp), contentAlignment = Alignment.Center) {
                 val logo = item.channel?.logoUrl
                 if (logo != null) {
                     AsyncImage(model = logo, contentDescription = item.channel.name, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
@@ -640,5 +734,72 @@ private fun AgendaRow(
                 }
             }
         }
+    }
+}
+
+/** A calendar event on the day page: focusable with the recordings, nothing to open. */
+@Composable
+private fun EventRow(
+    e: CalendarEvent,
+    date: LocalDate,
+    week: WeatherWeek?,
+    modifier: Modifier,
+) {
+    Surface(
+        onClick = {},
+        modifier = modifier.fillMaxWidth(),
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
+        colors = ClickableSurfaceDefaults.colors(containerColor = seePanel(), focusedContainerColor = Jc.FocusFill, contentColor = Jc.Text, focusedContentColor = Jc.Text),
+        border =
+            ClickableSurfaceDefaults.border(
+                border = Border(BorderStroke(2.dp, Jc.Line)),
+                focusedBorder = Border(BorderStroke(2.dp, Jc.Focus)),
+            ),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+    ) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.width(76.dp)) {
+                val startsToday = e.start.toLocalDate() == date
+                Text(if (e.allDay) "All day" else if (startsToday) e.start.time() else "Continues", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                if (!e.allDay && e.end.toLocalDate() == date) Text("to ${e.end.time()}", color = Jc.Muted, fontSize = 10.sp)
+            }
+            val c = eventColor(e)
+            Box(
+                Modifier
+                    .width(58.dp)
+                    .height(36.dp)
+                    .background(c.copy(alpha = 0.18f), RoundedCornerShape(6.dp))
+                    .border(1.dp, c.copy(alpha = 0.6f), RoundedCornerShape(6.dp)),
+                contentAlignment = Alignment.Center,
+            ) { CalendarGlyph(c) }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text(e.title, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                e.location?.let { Text(it, color = Jc.Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                Text(e.calendar.ifBlank { "Calendar" }, color = c, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            }
+            val h = if (e.allDay || e.start.toLocalDate() != date) null else week?.hourAt(e.start)
+            if (h != null) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    WeatherIcon(h.sky, h.isDay, 22.dp)
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text("${h.temperature}°", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text(h.label, color = Jc.Muted, fontSize = 9.sp, maxLines = 1)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** A small calendar page (an event's mark on the day page). */
+@Composable
+private fun CalendarGlyph(c: Color) {
+    androidx.compose.foundation.Canvas(Modifier.size(20.dp)) {
+        val w = size.width
+        val stroke = androidx.compose.ui.graphics.drawscope.Stroke(width = w * 0.08f)
+        drawRoundRect(c, topLeft = androidx.compose.ui.geometry.Offset(w * 0.12f, w * 0.2f), size = androidx.compose.ui.geometry.Size(w * 0.76f, w * 0.68f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.1f), style = stroke)
+        drawLine(c, androidx.compose.ui.geometry.Offset(w * 0.12f, w * 0.42f), androidx.compose.ui.geometry.Offset(w * 0.88f, w * 0.42f), strokeWidth = w * 0.08f)
+        drawLine(c, androidx.compose.ui.geometry.Offset(w * 0.33f, w * 0.1f), androidx.compose.ui.geometry.Offset(w * 0.33f, w * 0.28f), strokeWidth = w * 0.08f)
+        drawLine(c, androidx.compose.ui.geometry.Offset(w * 0.67f, w * 0.1f), androidx.compose.ui.geometry.Offset(w * 0.67f, w * 0.28f), strokeWidth = w * 0.08f)
     }
 }
