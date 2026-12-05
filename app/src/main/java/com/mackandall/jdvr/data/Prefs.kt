@@ -567,6 +567,15 @@ class Prefs(
     var eventTimeColours by mutableStateOf(p.getBoolean("eventTimeColours", true))
         private set
 
+    /** Your week's day cards: up to 4 lines each, under the weather on the sky (off: as many as fit). */
+    var weekShortDays by mutableStateOf(p.getBoolean("weekShortDays", true))
+        private set
+
+    fun changeWeekShortDays(v: Boolean) {
+        weekShortDays = v
+        p.edit().putBoolean("weekShortDays", v).apply()
+    }
+
     /** Home's weather tile also lists today's next calendar events (the weather alone: off). */
     var weatherTileEvents by mutableStateOf(p.getBoolean("weatherTileEvents", true))
         private set

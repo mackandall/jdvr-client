@@ -1122,6 +1122,12 @@ private fun CalendarRows() {
                 .RequestPermission(),
         ) { tick++ }
     Options(
+        label = "Your week days",
+        help = "Short: each day up to 4 lines (calendar events first, then recordings; \"+N more\" for the rest), the sky showing above. Tall: each day as many lines as fit. OK on a day shows all of it either way.",
+        options = listOf(Opt(true, "Short"), Opt(false, "Tall")),
+        selected = prefs.weekShortDays,
+    ) { prefs.changeWeekShortDays(it) }
+    Options(
         label = "Calendar",
         help = "Events from this TV's Google account beside the recordings on Your week (OK on the weather tile). Nothing leaves the TV.",
         options = listOf(Opt(true, "Shown"), Opt(false, "Off")),

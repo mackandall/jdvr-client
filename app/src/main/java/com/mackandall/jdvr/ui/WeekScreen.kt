@@ -384,11 +384,21 @@ private fun WeekPage(
     val today = LocalDate.now()
     Column(Modifier.fillMaxSize().padding(start = 28.dp, top = 18.dp, end = 28.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Header("Your week", prefs.weatherPlace?.name, LocalDateTime.now().let { it.format(LongDay) + " · " + it.time() })
-        Row(Modifier.fillMaxWidth().height(146.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            NowPanel(week, weatherFailed, Modifier.width(300.dp).fillMaxHeight())
-            HoursPanel(week, Modifier.weight(1f).fillMaxHeight())
+        val short = prefs.weekShortDays
+        if (short) {
+            // The weather written on the sky, the next hours in a slim strip; the sky shows down to the days.
+            SkyNow(week, weatherFailed, Modifier.fillMaxWidth())
+            Box(Modifier.weight(1f))
+        } else {
+            Row(Modifier.fillMaxWidth().height(146.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                NowPanel(week, weatherFailed, Modifier.width(300.dp).fillMaxHeight())
+                HoursPanel(week, Modifier.weight(1f).fillMaxHeight())
+            }
         }
-        Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            Modifier.fillMaxWidth().then(if (short) Modifier.height(androidx.compose.foundation.layout.IntrinsicSize.Min) else Modifier.weight(1f)),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             dates.forEach { date ->
                 DayColumn(
                     date = date,
@@ -399,6 +409,7 @@ private fun WeekPage(
                     modifier = Modifier.weight(1f).fillMaxHeight(),
                     onFocused = { onFocusDay(date) },
                     onClick = { onOpenDay(date) },
+                    short = short,
                 )
             }
         }
@@ -493,6 +504,56 @@ private fun NowPanel(
     }
 }
 
+/** Your week (short days): the weather now straight on the sky, the next 24 hours in a slim strip. */
+@Composable
+private fun SkyNow(
+    week: WeatherWeek?,
+    failed: Boolean,
+    modifier: Modifier,
+) {
+    val shade = androidx.compose.ui.text.TextStyle(shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.6f), androidx.compose.ui.geometry.Offset(0f, 2f), 10f))
+    Row(modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+        if (week == null) {
+            Text(if (failed) (if (Jdvr.prefs.weatherPlace == null) "Set your town in Settings › Home." else "Couldn't load the weather.") else "Loading the weather…", color = Jc.Text, fontSize = 16.sp, style = shade)
+            return@Row
+        }
+        val n = week.now
+        WeatherIcon(n.sky, n.isDay, 76.dp)
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("${n.temperature}°", color = Color.White, fontSize = 54.sp, fontWeight = FontWeight.Bold, lineHeight = 56.sp, style = shade)
+                Text(n.label, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.padding(bottom = 9.dp), style = shade)
+            }
+            val hl = if (n.high != null && n.low != null) "H ${n.high}° · L ${n.low}°" else null
+            val hours = week.hoursFromNow().take(24)
+            Text(listOfNotNull(hl, rainSummary(hours)).joinToString(" · "), color = Color(0xFFDDE3EA), fontSize = 13.sp, maxLines = 1, style = shade)
+            val today = week.days.firstOrNull()
+            Text(
+                listOfNotNull("Feels like ${week.feelsLike}°", "Wind ${week.wind} ${week.windUnit} ${week.windFrom}", "Humidity ${week.humidity}%", today?.sunset?.let { "Sunset ${it.time()}" })
+                    .joinToString("   "),
+                color = Color(0xFFC9D1DC),
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = shade,
+            )
+        }
+        val hours = week.hoursFromNow().take(24).filterIndexed { i, _ -> i % 3 == 0 }.take(8)
+        if (hours.isNotEmpty()) {
+            Row(Modifier.background(Jc.Panel.copy(alpha = 0.55f), RoundedCornerShape(12.dp)).padding(horizontal = 6.dp, vertical = 5.dp)) {
+                hours.forEachIndexed { i, h ->
+                    Column(Modifier.width(44.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Text(if (i == 0) "Now" else h.time.format(Hour), color = Jc.Muted, fontSize = 10.sp, maxLines = 1)
+                        WeatherIcon(h.sky, h.isDay, 18.dp)
+                        Text("${h.temperature}°", color = Jc.Text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        Text("${h.chance ?: 0}%", color = if ((h.chance ?: 0) >= 40) RainBlue else Jc.Muted, fontSize = 9.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+
 private fun uvWord(uv: Int) =
     when {
         uv <= 2 -> "Low"
@@ -554,6 +615,8 @@ private fun DayColumn(
     modifier: Modifier,
     onFocused: () -> Unit,
     onClick: () -> Unit,
+    // Up to 4 lines (Settings › Home › Your week days: Short); else as many as fit.
+    short: Boolean = false,
 ) {
     val today = LocalDate.now()
     Surface(
@@ -577,43 +640,99 @@ private fun DayColumn(
                 Text(date.format(ShortDate), color = Jc.Muted, fontSize = 10.sp)
             }
             if (weather != null) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    WeatherIcon(weather.sky, true, 26.dp)
-                    Text("${weather.high}°", fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                    Text("${weather.low}°", color = Jc.Muted, fontSize = 12.sp)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    WeatherIcon(weather.sky, true, if (short) 38.dp else 30.dp)
+                    Column {
+                        Text("${weather.high}°", fontSize = if (short) 20.sp else 17.sp, fontWeight = FontWeight.Bold, lineHeight = 22.sp)
+                        Text("${weather.low}°", color = Jc.Muted, fontSize = 12.sp, lineHeight = 14.sp)
+                    }
                 }
-                Box(Modifier.fillMaxWidth().height(4.dp).background(Jc.Line, RoundedCornerShape(3.dp))) {
-                    Box(Modifier.fillMaxWidth(weather.chance.coerceIn(2, 100) / 100f).fillMaxHeight().background(RainBlue, RoundedCornerShape(3.dp)))
-                }
-                Text("${weather.chance}% · ${weather.label}", color = Jc.Muted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("${weather.chance}% · ${weather.label}", color = if (weather.chance >= 40) RainBlue else Jc.Muted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(Jc.Line))
-            // As many as fit (one line each), the last place saying how many more.
-            androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                val fit = maxOf(1, ((maxHeight.value + 6f) / 32f).toInt())
-                val now = tickingNow()
-                // Recordings and calendar events together, by time; all-day events first.
-                val lines =
-                    events.filter { it.allDay }.map { Triple("All day", it.title, eventColor(it, now) to true) } +
-                        (items.map { Triple(it.start, it.r.name, Jc.Recording to false) } + events.filter { !it.allDay }.map { Triple(if (it.start.toLocalDate() == date) it.start else date.atStartOfDay(), it.title, eventColor(it, now) to true) })
-                            .sortedBy { it.first }
-                            .map { Triple(it.first.time(), it.second, it.third) }
-                val shown = if (lines.size > fit) lines.take(fit - 1) else lines
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (lines.isEmpty()) Text("Nothing scheduled", color = Jc.Muted, fontSize = 12.sp)
-                    shown.forEach { (time, title, mark) ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                            // A dot for a recording, a small square for a calendar event (in its calendar's colour).
-                            Box(Modifier.padding(top = 4.dp).size(6.dp).background(mark.first, RoundedCornerShape(if (mark.second) 1.dp else 3.dp)))
-                            Column {
-                                Text(time, color = Jc.Muted, fontSize = 10.sp, maxLines = 1, lineHeight = 12.sp)
-                                // A calendar event that's over: greyed out.
-                                Text(title, color = if (mark.second && mark.first == EventOver && Jdvr.prefs.eventTimeColours) EventOver else Color.Unspecified, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, lineHeight = 15.sp)
-                            }
-                        }
-                    }
-                    if (lines.size > shown.size) Text("+${lines.size - shown.size} more", color = Jc.Muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+            val now = tickingNow()
+            val colours = Jdvr.prefs.eventTimeColours
+            // Today, short: what's over is left out (it's on the day's own page, greyed).
+            val dropPast = short && date == today
+            val evLines =
+                events
+                    .filter { !dropPast || !eventOver(it, now) }
+                    .map { DayLine(if (it.allDay) "All day" else it.start.time(), it.title, eventColor(it, now), true, it.allDay, if (it.start.toLocalDate() == date) it.start else date.atStartOfDay()) }
+            val recLines =
+                items
+                    .filter { !dropPast || (it.end ?: it.start).isAfter(now) }
+                    .map { DayLine(it.start.time(), it.r.name, Jc.Recording, false, false, it.start) }
+            // Today's all over (left out): say so rather than "Nothing scheduled".
+            val empty = if (dropPast && (events.isNotEmpty() || items.isNotEmpty())) "Nothing more today" else "Nothing scheduled"
+            if (short) {
+                DayLines(evLines, recLines, 4, colours, empty)
+            } else {
+                // As many as fit (one line each), the last place saying how many more.
+                androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                    DayLines(evLines, recLines, maxOf(1, ((maxHeight.value + 6f) / 32f).toInt()), colours, empty)
                 }
+            }
+        }
+    }
+}
+
+/** One line of a day card: a calendar event or a recording. */
+private class DayLine(
+    val time: String,
+    val title: String,
+    val color: Color,
+    val event: Boolean,
+    val allDay: Boolean,
+    val at: LocalDateTime,
+)
+
+/**
+ * The lines a day card shows in [max] places. All of them if they fit; otherwise the calendar
+ * events take the places first (a marathon of recordings must not push an event out of sight),
+ * then the earliest recordings, the last place saying what's left ("+6 recordings"). What's shown
+ * stays in time order, all-day events first. Returns the lines and the hidden events and recordings.
+ */
+private fun pickDayLines(
+    events: List<DayLine>,
+    recordings: List<DayLine>,
+    max: Int,
+): Triple<List<DayLine>, Int, Int> {
+    val order = compareBy<DayLine>({ !it.allDay }, { it.at })
+    if (events.size + recordings.size <= max) return Triple((events + recordings).sortedWith(order), 0, 0)
+    val places = maxOf(0, max - 1)
+    val e = events.sortedWith(order).take(places)
+    val r = recordings.sortedWith(order).take(places - e.size)
+    return Triple((e + r).sortedWith(order), events.size - e.size, recordings.size - r.size)
+}
+
+@Composable
+private fun DayLines(
+    events: List<DayLine>,
+    recordings: List<DayLine>,
+    max: Int,
+    timeColours: Boolean,
+    empty: String,
+) {
+    val (shown, moreEvents, moreRecordings) = pickDayLines(events, recordings, max)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (events.isEmpty() && recordings.isEmpty()) Text(empty, color = Jc.Muted, fontSize = 12.sp, maxLines = 2)
+        shown.forEach { l ->
+            Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                // A dot for a recording, a small square for a calendar event.
+                Box(Modifier.padding(top = 4.dp).size(6.dp).background(l.color, RoundedCornerShape(if (l.event) 1.dp else 3.dp)))
+                Column {
+                    Text(l.time, color = Jc.Muted, fontSize = 10.sp, maxLines = 1, lineHeight = 12.sp)
+                    // A calendar event that's over: greyed out.
+                    Text(l.title, color = if (l.event && l.color == EventOver && timeColours) EventOver else Color.Unspecified, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, lineHeight = 15.sp)
+                }
+            }
+        }
+        if (moreEvents + moreRecordings > 0) {
+            // Hidden events named first, in the event colour: there's more on the calendar that day.
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                fun n(count: Int, one: String) = "$count $one${if (count == 1) "" else "s"}"
+                if (moreEvents > 0) Text("+" + n(moreEvents, "event"), color = if (timeColours) EventAhead else CalendarBlue, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                if (moreRecordings > 0) Text((if (moreEvents > 0) "· " else "+") + n(moreRecordings, "recording"), color = Jc.Muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
