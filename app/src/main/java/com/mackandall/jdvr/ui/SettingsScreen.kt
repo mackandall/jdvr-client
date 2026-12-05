@@ -1149,6 +1149,12 @@ private fun CalendarRows() {
         selected = prefs.eventReminders,
     ) { prefs.changeEventReminders(it) }
     Options(
+        label = "   Weather tile",
+        help = "Home's weather tile with today's next two events under the weather (once they're over, tomorrow's first), or the weather and the next hours alone. OK on it opens Your week either way.",
+        options = listOf(Opt(true, "Weather and calendar"), Opt(false, "Weather only")),
+        selected = prefs.weatherTileEvents,
+    ) { prefs.changeWeatherTileEvents(it) }
+    Options(
         label = "   Event colours",
         help = "On Your week. By time: green while an event is ahead, red from its reminder time until it ends, grey once it's over. By calendar: each in its calendar's colour.",
         options = listOf(Opt(true, "By time"), Opt(false, "By calendar")),

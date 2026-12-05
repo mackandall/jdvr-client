@@ -293,6 +293,32 @@ fun HomeScreen(
     val spare = remember { FocusRequester() }
     val liveEntry = if (returnPoster == null) entry else spare
 
+    // The weather tile's calendar events (today's and tomorrow's), when the calendar is in use;
+    // fresh when the TV's calendar store changes (a sync) and every 5 minutes.
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val tileCalendar = prefs.calendarOn && prefs.weatherTileEvents
+    var tileEvents by remember { mutableStateOf<List<com.mackandall.jdvr.data.CalendarEvent>?>(null) }
+    var calendarStore by remember { mutableStateOf(0) }
+    androidx.compose.runtime.DisposableEffect(tileCalendar) {
+        val stop = if (tileCalendar) com.mackandall.jdvr.data.TvCalendars.watch(context) { calendarStore++ } else null
+        onDispose { stop?.invoke() }
+    }
+    LaunchedEffect(tileCalendar, prefs.calendarChoices, prefs.hiddenEvents, calendarStore) {
+        // A sync sends a burst of changes: one reload after it.
+        if (calendarStore > 0) delay(1_000)
+        while (true) {
+            val cal = com.mackandall.jdvr.data.TvCalendars
+            tileEvents =
+                if (!tileCalendar || !cal.permitted(context)) {
+                    null
+                } else {
+                    val ids = cal.calendars(context).filter { prefs.calendarShown(it) }.map { it.id }.toSet()
+                    cal.events(context, ids, java.time.LocalDate.now(), 2).filter { it.eventId.toString() !in prefs.hiddenEvents }
+                }
+            delay(5 * 60_000L)
+        }
+    }
+
     // Your week (OK on the weather tile), over Home; Back puts focus on the tile again.
     var weekOpen by remember { mutableStateOf(false) }
     val weatherFocus = remember { FocusRequester() }
@@ -410,6 +436,7 @@ fun HomeScreen(
                                         focus = weatherFocus,
                                         leftmost = !showLive,
                                         canFocus = loaded,
+                                        events = tileEvents,
                                     )
                                 }
                                 val wn = animatedWeight(if (showNow) 2f else 0f, instant = !settled)

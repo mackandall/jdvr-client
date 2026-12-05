@@ -97,14 +97,14 @@ private fun seePanel() = Jc.Panel.copy(alpha = 0.62f)
 
 private fun seePanel2() = Jc.Panel2.copy(alpha = 0.72f)
 
-private fun calendarColor(e: CalendarEvent) = Color(e.color or 0xFF000000.toInt())
+internal fun calendarColor(e: CalendarEvent) = Color(e.color or 0xFF000000.toInt())
 
-private val EventAhead = Color(0xFF3FB950)
-private val EventDue = Color(0xFFE5534B)
-private val EventOver = Color(0xFF8E9196)
+internal val EventAhead = Color(0xFF3FB950)
+internal val EventDue = Color(0xFFE5534B)
+internal val EventOver = Color(0xFF8E9196)
 
 /** Over: the event has ended (shown grey and dimmed). */
-private fun eventOver(
+internal fun eventOver(
     e: CalendarEvent,
     now: LocalDateTime,
 ) = !now.isBefore(e.end)
@@ -113,7 +113,7 @@ private fun eventOver(
  * An event's colour. By time (Settings › Home › Event colours): green until its reminder time, red
  * from then until it ends, grey after (an all-day event: green through its day). Else its calendar's.
  */
-private fun eventColor(
+internal fun eventColor(
     e: CalendarEvent,
     now: LocalDateTime,
 ): Color {
@@ -128,7 +128,7 @@ private fun eventColor(
 
 /** The time now, a fresh one every 20 seconds (so events change colour as the time comes). */
 @Composable
-private fun tickingNow(): LocalDateTime {
+internal fun tickingNow(): LocalDateTime {
     val now by androidx.compose.runtime.produceState(LocalDateTime.now()) {
         while (true) {
             kotlinx.coroutines.delay(20_000)

@@ -567,6 +567,15 @@ class Prefs(
     var eventTimeColours by mutableStateOf(p.getBoolean("eventTimeColours", true))
         private set
 
+    /** Home's weather tile also lists today's next calendar events (the weather alone: off). */
+    var weatherTileEvents by mutableStateOf(p.getBoolean("weatherTileEvents", true))
+        private set
+
+    fun changeWeatherTileEvents(v: Boolean) {
+        weatherTileEvents = v
+        p.edit().putBoolean("weatherTileEvents", v).apply()
+    }
+
     fun changeEventTimeColours(v: Boolean) {
         eventTimeColours = v
         p.edit().putBoolean("eventTimeColours", v).apply()

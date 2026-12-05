@@ -265,6 +265,8 @@ fun WeatherTile(
     // Not until Home has loaded: opening, focus is for Watch live (drawn a moment later), and the
     // tile, first on screen, took it.
     canFocus: Boolean = true,
+    // Today's and tomorrow's calendar events (Settings › Home › Weather tile); null: the weather alone.
+    events: List<com.mackandall.jdvr.data.CalendarEvent>? = null,
 ) {
     if (onClick != null) {
         Surface(
@@ -280,9 +282,9 @@ fun WeatherTile(
             colors = ClickableSurfaceDefaults.colors(containerColor = background, focusedContainerColor = background, contentColor = Jc.Text, focusedContentColor = Jc.Text),
             border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(2.dp, Jc.Focus))),
             scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
-        ) { WeatherTileBody(w, place, Modifier, Color.Transparent, cell) }
+        ) { WeatherTileBody(w, place, Modifier, Color.Transparent, cell, events) }
     } else {
-        WeatherTileBody(w, place, modifier, background, cell)
+        WeatherTileBody(w, place, modifier, background, cell, events)
     }
 }
 
@@ -293,8 +295,13 @@ private fun WeatherTileBody(
     modifier: Modifier,
     background: Color,
     cell: Color,
+    events: List<com.mackandall.jdvr.data.CalendarEvent>? = null,
 ) {
     HomeTileFrame(modifier, background) {
+        if (events != null && w != null) {
+            WeatherWithEvents(w, place, cell, events)
+            return@HomeTileFrame
+        }
         if (w == null) {
             TileLabel("WEATHER")
             Text(if (place == null) "Set your town in Settings › Home." else "Loading…", color = Jc.Muted, fontSize = 14.sp)
@@ -322,6 +329,86 @@ private fun WeatherTileBody(
                 }
             }
         }
+    }
+}
+
+/**
+ * The weather, then today's next two calendar events (Your week's colours: red from the reminder
+ * time to the end, green ahead), "+N more today". Once today's are over: three hours' weather and
+ * tomorrow's first event. Only calendar events: recordings have tiles of their own.
+ */
+@Composable
+private fun ColumnScope.WeatherWithEvents(
+    w: WeatherNow,
+    place: String?,
+    cell: Color,
+    events: List<com.mackandall.jdvr.data.CalendarEvent>,
+) {
+    val now = tickingNow()
+    val today = now.toLocalDate()
+    // What's left of today: all-day first, then by time; over ones drop off.
+    val left =
+        events
+            .filter { e -> !eventOver(e, now) && !e.start.toLocalDate().isAfter(today) }
+            .sortedWith(compareBy({ !it.allDay }, { it.start }))
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        WeatherIcon(w.sky, w.isDay, 46.dp)
+        Column {
+            Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("${w.temperature}°", color = Jc.Text, fontSize = 28.sp, fontWeight = FontWeight.SemiBold)
+                Text(w.label, color = Jc.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.padding(bottom = 5.dp))
+            }
+            val hl = if (w.high != null && w.low != null) "H ${w.high}° · L ${w.low}°" else null
+            Text(listOfNotNull(hl, place).joinToString(" · "), color = Jc.Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+    if (left.isNotEmpty()) {
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Jc.Line))
+        Text("TODAY", color = Jc.Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+        left.take(2).forEach { e -> TileEventLine(e, now, if (e.allDay) "All day" else if (e.start.isBefore(now)) "Now" else e.start.time()) }
+        if (left.size > 2) Text("+${left.size - 2} more today", color = Jc.Muted, fontSize = 11.sp)
+    } else {
+        if (w.hours.isNotEmpty()) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                w.hours.take(3).forEach { h ->
+                    Column(
+                        Modifier.weight(1f).background(cell, RoundedCornerShape(8.dp)).padding(vertical = 3.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(h.time.time(), color = Jc.Muted, fontSize = 10.sp, maxLines = 1)
+                        Text("${h.temperature}°", color = Jc.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Jc.Line))
+        Text("Nothing more on the calendar today", color = Jc.Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        events
+            .filter { it.start.toLocalDate() == today.plusDays(1) }
+            .minWithOrNull(compareBy({ !it.allDay }, { it.start }))
+            ?.let { e -> TileEventLine(e, now, "Tomorrow " + if (e.allDay) "all day" else e.start.time()) }
+    }
+}
+
+@Composable
+private fun TileEventLine(
+    e: com.mackandall.jdvr.data.CalendarEvent,
+    now: java.time.LocalDateTime,
+    time: String,
+) {
+    val c = eventColor(e, now)
+    // Due (red) and not started yet: how soon.
+    val soon =
+        if (c == EventDue && now.isBefore(e.start)) {
+            "in ${java.time.Duration.between(now, e.start).toMinutes().coerceAtLeast(1)} min"
+        } else {
+            null
+        }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        Box(Modifier.size(7.dp).background(c, RoundedCornerShape(1.dp)))
+        Text(time, color = Jc.Text, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        Text(e.title, color = Jc.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        soon?.let { Text(it, color = c, fontSize = 11.sp, maxLines = 1) }
     }
 }
 
