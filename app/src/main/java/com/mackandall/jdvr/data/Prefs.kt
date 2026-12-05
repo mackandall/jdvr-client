@@ -743,13 +743,22 @@ class Prefs(
         p.edit().putString("homeRows", v).apply()
     }
 
-    /** Following the web: its "My media" row of library tiles (off by default: the menu has the libraries). */
-    var homeMyMedia by mutableStateOf(p.getBoolean("homeMyMedia", false))
+    /**
+     * Following the web: its Home rows turned off here (Settings › Home › Home rows), by section
+     * ("media", "resume", "nextup"); libraries' Recently added rows are [homeHiddenLibraries]. My
+     * media is off to begin with (the menu has the libraries).
+     */
+    var homeRowsOff by mutableStateOf(p.getStringSet("homeRowsOff", null)?.toSet() ?: setOf("media"))
         private set
 
-    fun changeHomeMyMedia(v: Boolean) {
-        homeMyMedia = v
-        p.edit().putBoolean("homeMyMedia", v).apply()
+    fun homeRowShown(key: String) = key !in homeRowsOff
+
+    fun changeHomeRow(
+        key: String,
+        shown: Boolean,
+    ) {
+        homeRowsOff = if (shown) homeRowsOff - key else homeRowsOff + key
+        p.edit().putStringSet("homeRowsOff", homeRowsOff).apply()
     }
 
     /** New recordings' key: following the web, a switch of its own (off: the Recordings row has them). */

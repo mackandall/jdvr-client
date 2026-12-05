@@ -266,7 +266,8 @@ fun HomeScreen(
     // (off by default: the Recordings row badges new recordings).
     val webRows = !Jdvr.isNextPvr && prefs.homeRows == com.mackandall.jdvr.data.Prefs.ROWS_WEB
     val showFresh = shown(prefs.freshKey(Jdvr.isNextPvr))
-    val showLibraries = shown("libraries")
+    // Following the web, its rows are chosen one by one (Settings › Home › Home rows).
+    val showLibraries = webRows || shown("libraries")
     val row1 = showLive || showWeather || showNow
     val row2 = showNext || showAttention || showTuners
     val tileRows = (if (row1) 1 else 0) + (if (row2) 1 else 0)
@@ -634,7 +635,7 @@ private fun WebHomeRows(
     var rows by remember { mutableStateOf(webRowsCache.takeIf { it.first == Jdvr.serverKey }?.second.orEmpty()) }
     // The libraries shown in the menu (Continue watching / Next up open in one of them).
     var shownLibs by remember { mutableStateOf<List<Library>>(emptyList()) }
-    LaunchedEffect(prefs.hiddenLibraries, prefs.homeHiddenLibraries, prefs.libraryOrder, prefs.homeMyMedia) {
+    LaunchedEffect(prefs.hiddenLibraries, prefs.homeHiddenLibraries, prefs.libraryOrder, prefs.homeRowsOff) {
         while (true) {
             val b = Jdvr.backend
             attempt { b.libraries() }?.let { all ->
@@ -646,9 +647,9 @@ private fun WebHomeRows(
                 val out = mutableListOf<WebRow>()
                 sections.distinct().forEach { section ->
                     when (section) {
-                        "smalllibrarytiles", "librarybuttons" -> if (prefs.homeMyMedia && libs.isNotEmpty()) out += WebRow("media", "My media", libraries = libs)
-                        "resume" -> b.resumeItems(16)?.takeIf { it.isNotEmpty() }?.let { out += WebRow("resume", "Continue watching", it) }
-                        "nextup" -> b.nextUp(16)?.takeIf { it.isNotEmpty() }?.let { out += WebRow("nextup", "Next up", it) }
+                        "smalllibrarytiles", "librarybuttons" -> if (prefs.homeRowShown("media") && libs.isNotEmpty()) out += WebRow("media", "My media", libraries = libs)
+                        "resume" -> if (prefs.homeRowShown("resume")) b.resumeItems(16)?.takeIf { it.isNotEmpty() }?.let { out += WebRow("resume", "Continue watching", it) } else Unit
+                        "nextup" -> if (prefs.homeRowShown("nextup")) b.nextUp(16)?.takeIf { it.isNotEmpty() }?.let { out += WebRow("nextup", "Next up", it) } else Unit
                         "latestmedia" ->
                             libs.filter { it.id !in excluded && it.id.toString() !in prefs.homeHiddenLibraries }.forEach { l ->
                                 b.latestIn(l.id)?.takeIf { it.isNotEmpty() }?.let { out += WebRow("latest-${l.id}", "Recently added in ${l.name}", it, l.id, newBadges = l.id in recordings) }

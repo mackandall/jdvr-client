@@ -65,6 +65,18 @@ fun SettingsScreen(
     var menuPage by remember { mutableStateOf(openMenuPage) }
     var cameBack by remember { mutableStateOf(false) }
     val menuButton = remember { FocusRequester() }
+    var rowsPage by remember { mutableStateOf(false) }
+    var rowsBack by remember { mutableStateOf(false) }
+    val rowsButton = remember { FocusRequester() }
+    if (rowsPage) {
+        androidx.activity.compose.BackHandler {
+            rowsPage = false
+            rowsBack = true
+        }
+        HomeRowsSettings(libraries)
+        return
+    }
+    androidx.compose.runtime.LaunchedEffect(Unit) { if (rowsBack) rowsButton.tryFocus() }
     if (menuPage) {
         androidx.activity.compose.BackHandler {
             menuPage = false
@@ -319,6 +331,14 @@ fun SettingsScreen(
                 selected = prefs.homeRows,
             ) { prefs.changeHomeRows(it) }
         }
+        if (webRows) {
+            Choice(
+                label = "Home rows",
+                help = "Which of the web Home's rows show under the tiles (My media, Continue watching, Next up, Recently added in each library), and New recordings.",
+                value = "Choose…",
+                modifier = Modifier.focusRequester(rowsButton),
+            ) { rowsPage = true }
+        }
         listOf(
             Triple("live", "Back to live", false),
             Triple("weather", "Weather tile", false),
@@ -326,18 +346,15 @@ fun SettingsScreen(
             Triple("next", "Recording next", false),
             Triple("attention", "Needs attention", true),
             Triple("tuners", "Tuners and recordings drive", false),
-            Triple(prefs.freshKey(Jdvr.isNextPvr), "New recordings", false),
-            Triple("libraries", if (webRows) "Jellyfin's Home rows" else "Recently added in each library", false),
+        ).plus(
+            // Following the web, New recordings and the rows are on their own page (Home rows…).
+            if (webRows) emptyList() else listOf(Triple("fresh", "New recordings", false), Triple("libraries", "Recently added in each library", false)),
         ).forEach { (key, label, auto) ->
             val v = prefs.homeTile(key)
             Options(
                 label = label,
                 help =
-                    if (key == "libraries" && webRows) {
-                        "The web Home's rows under the tiles (▼ from the tiles). Choose which libraries get a Recently added row below; ones hidden from the menu are left out."
-                    } else if (key == "freshWeb") {
-                        "The strip of new recordings under the tiles. Off by default here: the Recordings row shows them, marked \"N new\"."
-                    } else if (key == "libraries") {
+                    if (key == "libraries") {
                         "A row per library under Home, newest first, like the web client's home page (▼ from New recordings). Choose which libraries below (a library holding the recordings folder repeats New recordings); ones hidden from the menu are left out."
                     } else if (auto) {
                         "Auto: only while there is something to show. The other tiles grow into the room it leaves."
@@ -347,14 +364,6 @@ fun SettingsScreen(
                 options = if (auto) listOf(Opt(Prefs.ON, "On"), Opt(Prefs.AUTO, "Auto"), Opt(Prefs.OFF, "Off")) else listOf(Opt(Prefs.ON, "On"), Opt(Prefs.OFF, "Off")),
                 selected = if (v == Prefs.AUTO || v == Prefs.OFF) v else Prefs.ON,
             ) { prefs.changeHomeTile(key, it) }
-            if (key == "libraries" && v != Prefs.OFF && webRows) {
-                Options(
-                    label = "   My media",
-                    help = "The web Home's row of library tiles, first under the tiles. Off: the menu has the libraries.",
-                    options = listOf(Opt(true, "Shown"), Opt(false, "Off")),
-                    selected = prefs.homeMyMedia,
-                ) { prefs.changeHomeMyMedia(it) }
-            }
             // Under the library rows' switch: which libraries get one.
             if (key == "libraries" && v != Prefs.OFF) {
                 libraries.filter { it.id.toString() !in prefs.hiddenLibraries }.inMenuOrder().forEach { lib ->
@@ -1166,5 +1175,76 @@ private fun CalendarRows() {
             options = listOf(Opt(true, "Shown"), Opt(false, "Hidden")),
             selected = prefs.calendarShown(c),
         ) { prefs.changeCalendarShown(c, it) }
+    }
+}
+
+/**
+ * Settings › Home › Home rows (following the web): each of the web Home's rows, in its order, shown
+ * or off, and the New recordings strip. New sections go here, not on Settings' own long list.
+ */
+@Composable
+private fun HomeRowsSettings(libraries: List<Library>) {
+    val prefs = Jdvr.prefs
+    var sections by remember { mutableStateOf<List<String>?>(null) }
+    var excluded by remember { mutableStateOf<Set<java.util.UUID>>(emptySet()) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        sections = (Jdvr.backend.homeSections() ?: listOf("smalllibrarytiles", "resume", "nextup", "latestmedia")).distinct()
+        excluded = Jdvr.backend.latestExcluded()
+    }
+    val first = remember { FocusRequester() }
+    androidx.compose.runtime.LaunchedEffect(sections != null) { if (sections != null) first.tryFocus() }
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 28.dp, top = 24.dp, end = 28.dp, bottom = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Settings", color = Jc.Title, fontSize = 28.sp, fontWeight = FontWeight.SemiBold)
+            Text("› Home rows", color = Jc.Muted, fontSize = 20.sp, modifier = Modifier.padding(bottom = 3.dp))
+        }
+        Text(
+            "The rows under Home's tiles, in the order set in the Jellyfin web client's Settings › Home. Libraries left out of Latest there, or hidden from the menu here, have no row.",
+            color = Jc.Muted,
+            fontSize = 15.sp,
+            modifier = Modifier.padding(bottom = 6.dp),
+        )
+        var firstUsed = false
+
+        fun firstMod(): Modifier =
+            if (firstUsed) {
+                Modifier
+            } else {
+                firstUsed = true
+                Modifier.focusRequester(first)
+            }
+        val shownOff = listOf(Opt(true, "Shown"), Opt(false, "Off"))
+        val fresh = prefs.freshKey(false)
+        Options(
+            label = "New recordings",
+            help = "A strip of new recordings straight under the tiles. Off to begin with: the recordings' rows mark new ones \"N new\".",
+            options = shownOff,
+            selected = prefs.homeTile(fresh) != Prefs.OFF,
+            modifier = firstMod(),
+        ) { prefs.changeHomeTile(fresh, if (it) Prefs.ON else Prefs.OFF) }
+        sections?.forEach { s ->
+            when (s) {
+                "smalllibrarytiles", "librarybuttons" ->
+                    Options(label = "My media", help = "Your libraries as tiles (the menu has them too).", options = shownOff, selected = prefs.homeRowShown("media")) { prefs.changeHomeRow("media", it) }
+                "resume" ->
+                    Options(label = "Continue watching", help = "What you started and didn't finish, with how far in.", options = shownOff, selected = prefs.homeRowShown("resume")) { prefs.changeHomeRow("resume", it) }
+                "nextup" ->
+                    Options(label = "Next up", help = "The next episode of each show you're watching.", options = shownOff, selected = prefs.homeRowShown("nextup")) { prefs.changeHomeRow("nextup", it) }
+                "latestmedia" ->
+                    libraries.filter { it.id.toString() !in prefs.hiddenLibraries && it.id !in excluded }.inMenuOrder().forEach { lib ->
+                        val id = lib.id.toString()
+                        Options(
+                            label = "Recently added in ${lib.name}",
+                            help = "Its newest additions; a library holding recordings marks new ones \"N new\".",
+                            options = shownOff,
+                            selected = id !in prefs.homeHiddenLibraries,
+                        ) { if (it != (id !in prefs.homeHiddenLibraries)) prefs.toggleHomeLibrary(id) }
+                    }
+            }
+        }
+        if (sections == null) Text("Loading…", color = Jc.Muted, fontSize = 15.sp)
     }
 }
