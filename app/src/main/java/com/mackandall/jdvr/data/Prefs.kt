@@ -634,6 +634,15 @@ class Prefs(
         p.edit().putString("homeTiles", homeTiles.entries.joinToString(",") { "${it.key}=${it.value}" }).apply()
     }
 
+    init {
+        // 2026-12: the Tuners tile is off by default (Recording now's heading has the count, Home's
+        // heading the drive). Turned off once on TVs that had it on; turning it on again sticks.
+        if (!p.getBoolean("tunersTileDropped", false)) {
+            if (homeTiles["tuners"] == ON) changeHomeTile("tuners", OFF)
+            p.edit().putBoolean("tunersTileDropped", true).apply()
+        }
+    }
+
     fun applyHomePreset(name: String) {
         HOME_PRESETS[name]?.forEach { (k, v) -> changeHomeTile(k, v) }
     }
@@ -828,7 +837,7 @@ class Prefs(
         val HOME_PRESETS =
             linkedMapOf(
                 CALM to mapOf("live" to "on", "weather" to "off", "now" to "auto", "next" to "on", "attention" to "auto", "tuners" to "off", "fresh" to "on", "libraries" to "on"),
-                STANDARD to mapOf("live" to "on", "weather" to "on", "now" to "auto", "next" to "on", "attention" to "auto", "tuners" to "on", "fresh" to "on", "libraries" to "on"),
+                STANDARD to mapOf("live" to "on", "weather" to "on", "now" to "auto", "next" to "on", "attention" to "auto", "tuners" to "off", "fresh" to "on", "libraries" to "on"),
                 EVERYTHING to mapOf("live" to "on", "weather" to "on", "now" to "on", "next" to "on", "attention" to "on", "tuners" to "on", "fresh" to "on", "libraries" to "on"),
             )
         const val MAGNIFY = "magnify"

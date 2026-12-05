@@ -351,6 +351,8 @@ fun ListTile(
     firstModifier: Modifier = Modifier,
     // First in its row: ◄ from its lines opens the menu (focus search would jump to a poster below).
     leftmost: Boolean = false,
+    // Beside the label ("2 of 4 tuners in use").
+    note: String? = null,
 ) {
     val scroll = rememberScrollState()
     var viewport by remember { mutableIntStateOf(0) }
@@ -368,7 +370,7 @@ fun ListTile(
             else -> "${first + 1}–${(first + fits).coerceAtMost(lines.size)} of ${lines.size} · ▲▼"
         }
     HomeTileFrame(modifier, background) {
-        TileLabel(label, counter)
+        TileLabel(label + (note?.let { "  ·  $it" } ?: ""), counter)
         if (lines.isEmpty()) {
             Text(empty, color = Jc.Muted, fontSize = 14.sp)
         } else {

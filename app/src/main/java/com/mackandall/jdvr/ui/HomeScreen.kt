@@ -325,11 +325,24 @@ fun HomeScreen(
                             .height(pageHeight)
                             .padding(start = 28.dp, top = 16.dp, end = 28.dp, bottom = 20.dp),
                     ) {
-                        // The clock and date; the weather and tuners have tiles of their own.
+                        // The clock and date (and the drive's free space); the weather has a tile of its own.
                         Row(Modifier.padding(bottom = 12.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                             Text("JDVR", color = Jc.Brand, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                             Text("Home", color = Jc.Muted, fontSize = 18.sp)
                             Box(Modifier.weight(1f))
+                            // The recordings drive (the Tuners tile shows it when that tile is on).
+                            if (!showTuners) {
+                                extras?.drive?.takeIf { it.totalBytes > 0 }?.let { d ->
+                                    val gb = 1024.0 * 1024 * 1024
+                                    val low = d.freeBytes.toDouble() / d.totalBytes < 0.1
+                                    Text(
+                                        String.format(java.util.Locale.US, "%.0f GB free · about %d h of HD", d.freeBytes / gb, (d.freeBytes / gb / 2.5).toInt()),
+                                        color = if (low) Jc.Amber else Jc.Muted,
+                                        fontSize = 13.sp,
+                                        modifier = Modifier.padding(bottom = 4.dp, end = 10.dp),
+                                    )
+                                }
+                            }
                             Text(now.day(), color = Jc.Muted, fontSize = 15.sp, modifier = Modifier.padding(bottom = 3.dp))
                             Text(now.time(), color = Jc.Text, fontSize = 30.sp, fontWeight = FontWeight.SemiBold)
                         }
@@ -378,7 +391,18 @@ fun HomeScreen(
                                 }
                                 val wn = animatedWeight(if (showNow) 2f else 0f, instant = !settled)
                                 if (wn > 0.01f) {
-                                    ListTile("RECORDING NOW", nowLines, if (loaded) "Nothing is recording." else "Loading…", Modifier.weight(wn).fillMaxHeight(), homePanel(), homePanel2(), entryFor("now"), leftmost = !showLive && !showWeather)
+                                    ListTile(
+                                        "RECORDING NOW",
+                                        nowLines,
+                                        if (loaded) "Nothing is recording." else "Loading…",
+                                        Modifier.weight(wn).fillMaxHeight(),
+                                        homePanel(),
+                                        homePanel2(),
+                                        entryFor("now"),
+                                        leftmost = !showLive && !showWeather,
+                                        // The Tuners tile's count, when that tile is off.
+                                        note = if (showTuners) null else tuners?.takeIf { it.capacity > 0 }?.let { "${it.busy.size} of ${it.capacity} tuners in use" },
+                                    )
                                 }
                             }
                         }
