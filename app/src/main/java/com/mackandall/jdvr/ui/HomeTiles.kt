@@ -96,7 +96,7 @@ fun TileLabel(
     trailing: String? = null,
 ) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(text, color = Jc.Muted, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+        Text(text, color = Jc.Muted, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         trailing?.let { Text(it, color = Jc.Muted, fontSize = 12.sp) }
     }
 }
@@ -372,7 +372,8 @@ fun ListTile(
     val counter =
         when {
             lines.isEmpty() -> null
-            scroll.maxValue == 0 || lines.size <= fits -> "${lines.size}"
+            // With a note (the tuners in use), the plain count would only crowd the heading.
+            scroll.maxValue == 0 || lines.size <= fits -> if (note != null) null else "${lines.size}"
             else -> "${first + 1}–${(first + fits).coerceAtMost(lines.size)} of ${lines.size} · ▲▼"
         }
     HomeTileFrame(modifier, background) {

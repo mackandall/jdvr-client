@@ -419,7 +419,7 @@ fun HomeScreen(
                                         entryFor("now"),
                                         leftmost = !showLive && !showWeather,
                                         // The Tuners tile's count, when that tile is off.
-                                        note = if (showTuners) null else tuners?.takeIf { it.capacity > 0 }?.let { "${it.busy.size} of ${it.capacity} tuners in use" },
+                                        note = if (showTuners) null else tuners?.takeIf { it.capacity > 0 }?.let { "${it.busy.size} of ${it.capacity} tuners" },
                                     )
                                 }
                             }
