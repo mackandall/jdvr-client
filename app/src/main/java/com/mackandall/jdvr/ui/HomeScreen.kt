@@ -18,10 +18,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -92,6 +94,9 @@ fun HomeScreen(
     onOpenShow: (String) -> Unit,
     onOpenLibraryItem: (UUID, LibItem) -> Unit = { _, _ -> },
     onOpenLibrary: (UUID) -> Unit = {},
+    // A show from a Home row (Recorded Shows): Back puts focus on its poster again.
+    // (Episode History's own id for the show, as Recorded Shows matches it.)
+    onOpenRowShow: (String) -> Unit = onOpenShow,
     // The library poster opened from here: Back puts focus on it again, not on Watch live.
     returnPoster: UUID? = null,
     onReturned: () -> Unit = {},
@@ -498,7 +503,7 @@ fun HomeScreen(
                         }
                     }
                     if (showLibraries && webRows) {
-                        WebHomeRows(onOpenLibraryItem, onOpenLibrary, returnPoster, entry, onReturned, Modifier.onFocusChanged { inRows = it.hasFocus })
+                        WebHomeRows(onOpenLibraryItem, onOpenLibrary, onOpenRowShow, returnPoster, entry, onReturned, Modifier.onFocusChanged { inRows = it.hasFocus })
                     } else if (showLibraries) {
                         LibraryRows(onOpenLibraryItem, returnPoster, entry, onReturned, Modifier.onFocusChanged { inRows = it.hasFocus })
                     } else if (returnPoster != null) {
@@ -611,7 +616,50 @@ private data class WebRow(
     val library: UUID? = null,
     val newBadges: Boolean = false,
     val libraries: List<Library> = emptyList(),
+    // Episode History's Recorded Shows: its cards (a show with its count, or one recording).
+    val cards: List<RecordingCard> = emptyList(),
 )
+
+/**
+ * Where Episode History's row goes among the others (its Position setting, as on the web): before
+ * the first Recently added row unless set otherwise; a row it should follow that isn't there puts
+ * it before Recently added, then last.
+ */
+internal fun recordedRowIndex(
+    keys: List<String>,
+    position: String?,
+): Int {
+    val latest = keys.indexOfFirst { it.startsWith("latest-") }.takeIf { it >= 0 } ?: keys.size
+    fun after(key: String) = keys.indexOf(key).takeIf { it >= 0 }?.plus(1) ?: latest
+    return when (position) {
+        "top" -> 0
+        "after-continue-watching" -> after("resume")
+        "after-next-up" -> after("nextup")
+        "bottom" -> keys.size
+        else -> latest
+    }
+}
+
+/** A Recorded Shows card as a poster: the show's picture, its name and the newest one under it. */
+private fun RecordingCard.asLibItem(): LibItem? {
+    val uuid = id.toUuid() ?: return null
+    return LibItem(
+        id = uuid,
+        name = name,
+        type = type,
+        year = null,
+        overview = null,
+        runtimeMin = null,
+        played = unplayedCount == 0,
+        resumeMs = 0,
+        unplayed = unplayedCount,
+        season = null,
+        episode = null,
+        seriesId = imageId?.toUuid(),
+        seriesName = null,
+        officialRating = null,
+    )
+}
 
 private var webRowsCache: Pair<String, List<WebRow>> = "" to emptyList()
 
@@ -625,6 +673,7 @@ private var webRowsCache: Pair<String, List<WebRow>> = "" to emptyList()
 private fun WebHomeRows(
     onOpen: (UUID, LibItem) -> Unit,
     onOpenLibrary: (UUID) -> Unit,
+    onOpenShow: (String) -> Unit,
     returnPoster: UUID?,
     entry: FocusRequester,
     onReturned: () -> Unit,
@@ -656,6 +705,13 @@ private fun WebHomeRows(
                             }
                     }
                 }
+                // Episode History's row (the web's "Recorded Shows"), where its settings put it.
+                if (prefs.homeRowShown("recorded")) {
+                    b.recordingsRow()?.takeIf { it.settings.enabled && it.cards.isNotEmpty() }?.let { r ->
+                        val row = WebRow("recorded", r.settings.title?.takeIf { it.isNotBlank() } ?: "Recorded Shows", r.cards.mapNotNull { it.asLibItem() }, newBadges = true, cards = r.cards)
+                        out.add(recordedRowIndex(out.map { it.key }, r.settings.position), row)
+                    }
+                }
                 rows = out
                 webRowsCache = Jdvr.serverKey to out
                 // The poster is gone (deleted, or no longer in a row): focus goes to Watch live.
@@ -669,7 +725,14 @@ private fun WebHomeRows(
     Column(modifier.fillMaxWidth().padding(start = 28.dp, end = 28.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         rows.forEachIndexed { ri, row ->
             key(row.key) {
-                Text(row.title, color = Jc.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                if (row.key == "recorded") {
+                    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(row.title, color = Jc.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                        Text("newest first · from Episode History", color = Jc.Muted, fontSize = 13.sp)
+                    }
+                } else {
+                    Text(row.title, color = Jc.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                }
                 if (row.key == "media") {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)) {
                         itemsIndexed(row.libraries, key = { _, it -> it.id }) { i, lib ->
@@ -691,9 +754,21 @@ private fun WebHomeRows(
                                 Modifier
                                     .then(if (i == 0) Modifier.focusProperties { left = FocusRequester.Cancel } else Modifier)
                                     .then(if (back) Modifier.focusRequester(entry).onFocusChanged { if (it.isFocused) onReturned() } else Modifier)
-                            PosterCard(item, m, newBadge = row.newBadges) {
+                            val card = row.cards.getOrNull(i)
+                            PosterCard(item, m, newBadge = row.newBadges, sub = card?.subtitle, recording = (card?.recordingCount ?: 0) > 0) {
                                 val lib = row.library
-                                if (lib != null) {
+                                if (card != null && card.type == "Series") {
+                                    // A show: its recordings (Recorded Shows' page for it).
+                                    onOpenShow(card.id)
+                                } else if (card != null) {
+                                    // One recording: its details, in the library it's in.
+                                    scope.launch {
+                                        val full = attempt { Jdvr.backend.libItem(item.id) } ?: return@launch
+                                        val found = Jdvr.backend.libraryOf(item.id)
+                                        val target = found?.takeIf { f -> shownLibs.any { it.id == f } } ?: shownLibs.firstOrNull()?.id ?: found
+                                        target?.let { onOpen(it, full) }
+                                    }
+                                } else if (lib != null) {
                                     onOpen(lib, item)
                                 } else {
                                     // Continue watching / Next up: the library it's in (any shown one if that's hidden).
@@ -745,6 +820,10 @@ private fun PosterCard(
     modifier: Modifier,
     // The recordings' row: "N new" / "New" on what's unwatched, as New recordings had.
     newBadge: Boolean = false,
+    // The line under the name, where the item's own wouldn't say it (Recorded Shows' newest recording).
+    sub: String? = null,
+    // Still being recorded: a red "Recording" tag.
+    recording: Boolean = false,
     onClick: () -> Unit,
 ) {
     Column(Modifier.width(132.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -757,6 +836,8 @@ private fun PosterCard(
             scale = ClickableSurfaceDefaults.scale(focusedScale = 1.06f),
         ) {
             Box(Modifier.fillMaxSize()) {
+                // Its name shows where there's no picture (a recording still in progress, say).
+                Text(item.seriesName ?: item.name, color = Jc.Muted, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.align(Alignment.Center).padding(10.dp))
                 AsyncImage(model = Jdvr.backend.imageUrl(item.seriesId ?: item.id, 330), contentDescription = item.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                 if (newBadge) {
                     val n = if (item.type == "Series") item.unplayed ?: 0 else if (item.played) 0 else 1
@@ -773,6 +854,20 @@ private fun PosterCard(
                                     .background(Jc.Ink.copy(alpha = 0.85f), RoundedCornerShape(5.dp))
                                     .padding(horizontal = 6.dp, vertical = 2.dp),
                         )
+                    }
+                }
+                if (recording) {
+                    Row(
+                        Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(6.dp)
+                            .background(Jc.Ink.copy(alpha = 0.85f), RoundedCornerShape(5.dp))
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Box(Modifier.size(7.dp).background(Jc.Recording, CircleShape))
+                        Text("Recording", color = Jc.Text, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                     }
                 }
                 // Started, not finished (Continue watching): how far in.
@@ -800,8 +895,8 @@ private fun PosterCard(
             }
         }
         Text(item.seriesName ?: item.name, color = Jc.Text, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        val sub = if (item.seriesName != null) listOfNotNull(item.seasonEpisode, item.name).joinToString(" · ") else item.year?.toString()
-        sub?.let { Text(it, color = Jc.Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        val line = sub ?: if (item.seriesName != null) listOfNotNull(item.seasonEpisode, item.name).joinToString(" · ") else item.year?.toString()
+        line?.let { Text(it, color = Jc.Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
     }
 }
 

@@ -93,6 +93,12 @@ interface RecordingHistory {
     /** Episode History's recordings: "current" (live recordings folder), "archived", or "all". */
     suspend fun recordedShows(filter: String = "current"): List<RecordingCard>?
 
+    /**
+     * Episode History's home row (the web's "Recorded Shows"): its settings (on or off, title, place)
+     * and cards, as the web gets them. Null without the plugin.
+     */
+    suspend fun recordingsRow(): RecordingsRow? = null
+
     /** Every recording, newest first, one each with its channel. Null on an older Episode History. */
     suspend fun recordingsByDate(filter: String = "current"): DateRecordings?
 
@@ -301,6 +307,21 @@ data class RecordingCard(
     @SerialName("RecordingCount") val recordingCount: Int = 0,
 )
 
+/** The row's settings in Episode History (Dashboard › Plugins › Episode History › Recordings row). */
+@Serializable
+data class RecordingsRowSettings(
+    @SerialName("Enabled") val enabled: Boolean = true,
+    @SerialName("Title") val title: String? = null,
+    // "top", "after-continue-watching", "after-next-up", "before-latest" or "bottom".
+    @SerialName("Position") val position: String? = null,
+)
+
+@Serializable
+data class RecordingsRow(
+    @SerialName("Settings") val settings: RecordingsRowSettings = RecordingsRowSettings(),
+    @SerialName("Cards") val cards: List<RecordingCard> = emptyList(),
+)
+
 @Serializable
 private data class RecordingCards(
     @SerialName("Cards") val cards: List<RecordingCard> = emptyList(),
@@ -480,6 +501,9 @@ class EpisodeHistoryPlugin(
     ): ShowForget? = server.call(HttpMethod.DELETE, "/EpisodeHistory/Item/${itemId.plain()}/ShowHistory", if (dryRun) mapOf("dryRun" to "true") else emptyMap())
 
     override suspend fun forgetRecording(itemId: UUID): Forgot? = server.call(HttpMethod.DELETE, "/EpisodeHistory/Item/${itemId.plain()}/History", mapOf("deleteRecording" to true))
+
+    // No filter or limit: the row's own (Episode History's default filter and number of cards).
+    override suspend fun recordingsRow(): RecordingsRow? = server.call(HttpMethod.GET, "/EpisodeHistory/Recordings")
 
     override suspend fun recordedShows(filter: String): List<RecordingCard>? = server.call<RecordingCards>(HttpMethod.GET, "/EpisodeHistory/Recordings", mapOf("filter" to filter, "limit" to 200))?.cards
 

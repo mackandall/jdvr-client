@@ -1193,9 +1193,12 @@ private fun HomeRowsSettings(libraries: List<Library>) {
     val prefs = Jdvr.prefs
     var sections by remember { mutableStateOf<List<String>?>(null) }
     var excluded by remember { mutableStateOf<Set<java.util.UUID>>(emptySet()) }
+    // Episode History's row (null: no plugin, or the row is off there).
+    var recorded by remember { mutableStateOf<com.mackandall.jdvr.data.RecordingsRowSettings?>(null) }
     androidx.compose.runtime.LaunchedEffect(Unit) {
-        sections = (Jdvr.backend.homeSections() ?: listOf("smalllibrarytiles", "resume", "nextup", "latestmedia")).distinct()
         excluded = Jdvr.backend.latestExcluded()
+        recorded = Jdvr.backend.recordingsRow()?.settings?.takeIf { it.enabled }
+        sections = (Jdvr.backend.homeSections() ?: listOf("smalllibrarytiles", "resume", "nextup", "latestmedia")).distinct()
     }
     val first = remember { FocusRequester() }
     androidx.compose.runtime.LaunchedEffect(sections != null) { if (sections != null) first.tryFocus() }
@@ -1231,24 +1234,46 @@ private fun HomeRowsSettings(libraries: List<Library>) {
             selected = prefs.homeTile(fresh) != Prefs.OFF,
             modifier = firstMod(),
         ) { prefs.changeHomeTile(fresh, if (it) Prefs.ON else Prefs.OFF) }
-        sections?.forEach { s ->
+        // The rows as Home lists them: one key each ("latest-<id>" per library), Recorded Shows where Episode History puts it.
+        val keys =
+            sections.orEmpty().flatMap { s ->
+                when (s) {
+                    "smalllibrarytiles", "librarybuttons" -> listOf("media")
+                    "resume", "nextup" -> listOf(s)
+                    "latestmedia" -> libraries.filter { it.id.toString() !in prefs.hiddenLibraries && it.id !in excluded }.inMenuOrder().map { "latest-${it.id}" }
+                    else -> emptyList()
+                }
+            }.distinct().toMutableList()
+        recorded?.let { r -> keys.add(recordedRowIndex(keys, r.position), "recorded") }
+        keys.forEach { s ->
+            when {
+                s == "recorded" -> {
+                    val r = recorded
+                    Options(
+                        label = (r?.title?.takeIf { it.isNotBlank() } ?: "Recorded Shows") + "  ·  Episode History",
+                        help = "What the DVR recorded, newest first, \"N new\" on what's unwatched. Its title, place and what it holds follow Episode History's Recordings row settings (Dashboard › Plugins › Episode History), as on the web.",
+                        options = shownOff,
+                        selected = prefs.homeRowShown("recorded"),
+                    ) { prefs.changeHomeRow("recorded", it) }
+                }
+                s.startsWith("latest-") -> {
+                    val lib = libraries.firstOrNull { "latest-${it.id}" == s } ?: return@forEach
+                    val id = lib.id.toString()
+                    Options(
+                        label = "Recently added in ${lib.name}",
+                        help = "Its newest additions; a library holding recordings marks new ones \"N new\".",
+                        options = shownOff,
+                        selected = id !in prefs.homeHiddenLibraries,
+                    ) { if (it != (id !in prefs.homeHiddenLibraries)) prefs.toggleHomeLibrary(id) }
+                }
+            }
             when (s) {
-                "smalllibrarytiles", "librarybuttons" ->
+                "media" ->
                     Options(label = "My media", help = "Your libraries as tiles (the menu has them too).", options = shownOff, selected = prefs.homeRowShown("media")) { prefs.changeHomeRow("media", it) }
                 "resume" ->
                     Options(label = "Continue watching", help = "What you started and didn't finish, with how far in.", options = shownOff, selected = prefs.homeRowShown("resume")) { prefs.changeHomeRow("resume", it) }
                 "nextup" ->
                     Options(label = "Next up", help = "The next episode of each show you're watching.", options = shownOff, selected = prefs.homeRowShown("nextup")) { prefs.changeHomeRow("nextup", it) }
-                "latestmedia" ->
-                    libraries.filter { it.id.toString() !in prefs.hiddenLibraries && it.id !in excluded }.inMenuOrder().forEach { lib ->
-                        val id = lib.id.toString()
-                        Options(
-                            label = "Recently added in ${lib.name}",
-                            help = "Its newest additions; a library holding recordings marks new ones \"N new\".",
-                            options = shownOff,
-                            selected = id !in prefs.homeHiddenLibraries,
-                        ) { if (it != (id !in prefs.homeHiddenLibraries)) prefs.toggleHomeLibrary(id) }
-                    }
             }
         }
         if (sections == null) Text("Loading…", color = Jc.Muted, fontSize = 15.sp)

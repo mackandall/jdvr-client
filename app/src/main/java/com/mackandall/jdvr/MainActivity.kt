@@ -35,6 +35,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import com.mackandall.jdvr.data.Jdvr
 import com.mackandall.jdvr.data.LibItem
 import com.mackandall.jdvr.data.Library
+import com.mackandall.jdvr.data.toUuid
 import com.mackandall.jdvr.data.attempt
 import com.mackandall.jdvr.player.PlayerScreen
 import com.mackandall.jdvr.player.RecordingPlayerScreen
@@ -581,6 +582,10 @@ fun AppRoot(
                                     goTo(Place(Screen.Library, libraryId = lib, openLibItem = item))
                                 },
                                 onOpenLibrary = { goTo(Place(Screen.Library, libraryId = it)) },
+                                onOpenRowShow = {
+                                    place = place.copy(homePoster = it.toUuid())
+                                    goTo(Place(Screen.RecordedShows, openShow = it))
+                                },
                                 returnPoster = place.homePoster,
                                 onReturned = { place = place.copy(homePoster = null) },
                             )
