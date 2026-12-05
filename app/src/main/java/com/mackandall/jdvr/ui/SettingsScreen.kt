@@ -347,6 +347,14 @@ fun SettingsScreen(
                 options = if (auto) listOf(Opt(Prefs.ON, "On"), Opt(Prefs.AUTO, "Auto"), Opt(Prefs.OFF, "Off")) else listOf(Opt(Prefs.ON, "On"), Opt(Prefs.OFF, "Off")),
                 selected = if (v == Prefs.AUTO || v == Prefs.OFF) v else Prefs.ON,
             ) { prefs.changeHomeTile(key, it) }
+            if (key == "libraries" && v != Prefs.OFF && webRows) {
+                Options(
+                    label = "   My media",
+                    help = "The web Home's row of library tiles, first under the tiles. Off: the menu has the libraries.",
+                    options = listOf(Opt(true, "Shown"), Opt(false, "Off")),
+                    selected = prefs.homeMyMedia,
+                ) { prefs.changeHomeMyMedia(it) }
+            }
             // Under the library rows' switch: which libraries get one.
             if (key == "libraries" && v != Prefs.OFF) {
                 libraries.filter { it.id.toString() !in prefs.hiddenLibraries }.inMenuOrder().forEach { lib ->

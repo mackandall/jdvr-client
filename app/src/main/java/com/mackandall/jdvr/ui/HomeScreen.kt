@@ -632,18 +632,21 @@ private fun WebHomeRows(
     val prefs = Jdvr.prefs
     val scope = rememberCoroutineScope()
     var rows by remember { mutableStateOf(webRowsCache.takeIf { it.first == Jdvr.serverKey }?.second.orEmpty()) }
-    LaunchedEffect(prefs.hiddenLibraries, prefs.homeHiddenLibraries, prefs.libraryOrder) {
+    // The libraries shown in the menu (Continue watching / Next up open in one of them).
+    var shownLibs by remember { mutableStateOf<List<Library>>(emptyList()) }
+    LaunchedEffect(prefs.hiddenLibraries, prefs.homeHiddenLibraries, prefs.libraryOrder, prefs.homeMyMedia) {
         while (true) {
             val b = Jdvr.backend
             attempt { b.libraries() }?.let { all ->
                 val libs = all.filter { it.id.toString() !in prefs.hiddenLibraries }.inMenuOrder()
+                shownLibs = libs
                 val sections = b.homeSections() ?: listOf("smalllibrarytiles", "resume", "nextup", "latestmedia")
                 val excluded = b.latestExcluded()
                 val recordings = b.recordingLibraries()
                 val out = mutableListOf<WebRow>()
                 sections.distinct().forEach { section ->
                     when (section) {
-                        "smalllibrarytiles", "librarybuttons" -> if (libs.isNotEmpty()) out += WebRow("media", "My media", libraries = libs)
+                        "smalllibrarytiles", "librarybuttons" -> if (prefs.homeMyMedia && libs.isNotEmpty()) out += WebRow("media", "My media", libraries = libs)
                         "resume" -> b.resumeItems(16)?.takeIf { it.isNotEmpty() }?.let { out += WebRow("resume", "Continue watching", it) }
                         "nextup" -> b.nextUp(16)?.takeIf { it.isNotEmpty() }?.let { out += WebRow("nextup", "Next up", it) }
                         "latestmedia" ->
@@ -694,7 +697,7 @@ private fun WebHomeRows(
                                 } else {
                                     // Continue watching / Next up: the library it's in (any shown one if that's hidden).
                                     scope.launch {
-                                        val shown = row.libraries.ifEmpty { rows.firstOrNull { it.key == "media" }?.libraries.orEmpty() }
+                                        val shown = shownLibs
                                         val found = Jdvr.backend.libraryOf(item.seriesId ?: item.id)
                                         val target = found?.takeIf { f -> shown.isEmpty() || shown.any { it.id == f } } ?: shown.firstOrNull()?.id ?: found
                                         target?.let { onOpen(it, item) }

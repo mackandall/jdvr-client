@@ -743,6 +743,15 @@ class Prefs(
         p.edit().putString("homeRows", v).apply()
     }
 
+    /** Following the web: its "My media" row of library tiles (off by default: the menu has the libraries). */
+    var homeMyMedia by mutableStateOf(p.getBoolean("homeMyMedia", false))
+        private set
+
+    fun changeHomeMyMedia(v: Boolean) {
+        homeMyMedia = v
+        p.edit().putBoolean("homeMyMedia", v).apply()
+    }
+
     /** New recordings' key: following the web, a switch of its own (off: the Recordings row has them). */
     fun freshKey(nextPvr: Boolean) = if (!nextPvr && homeRows == ROWS_WEB) "freshWeb" else "fresh"
 
