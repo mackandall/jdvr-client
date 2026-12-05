@@ -215,6 +215,24 @@ interface TvBackend :
     /** Jellyfin's "continue watching": started, unfinished items, most recent first. */
     suspend fun resumeItems(limit: Int = 12): List<LibItem>?
 
+    /**
+     * The user's Home sections in the web client's order (its Settings › Home screen), e.g.
+     * "smalllibrarytiles", "resume", "nextup", "latestmedia"; null where there is no web Home.
+     */
+    suspend fun homeSections(): List<String>? = null
+
+    /** Libraries the user left out of the web's "Latest" rows (Settings › Home there). */
+    suspend fun latestExcluded(): Set<UUID> = emptySet()
+
+    /** Jellyfin's "next up": the next episode of each show being watched. */
+    suspend fun nextUp(limit: Int = 16): List<LibItem>? = null
+
+    /** The libraries holding the recordings folder (their rows get the "N new" badges). */
+    suspend fun recordingLibraries(): Set<UUID> = emptySet()
+
+    /** The library an item is in (to open it from a row that isn't one library's). */
+    suspend fun libraryOf(itemId: UUID): UUID? = null
+
     suspend fun setPlayed(
         id: UUID,
         played: Boolean,

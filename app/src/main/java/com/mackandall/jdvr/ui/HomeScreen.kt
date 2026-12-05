@@ -30,6 +30,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -90,6 +91,7 @@ fun HomeScreen(
     onOpenScreen: (com.mackandall.jdvr.Screen) -> Unit,
     onOpenShow: (String) -> Unit,
     onOpenLibraryItem: (UUID, LibItem) -> Unit = { _, _ -> },
+    onOpenLibrary: (UUID) -> Unit = {},
     // The library poster opened from here: Back puts focus on it again, not on Watch live.
     returnPoster: UUID? = null,
     onReturned: () -> Unit = {},
@@ -260,7 +262,10 @@ fun HomeScreen(
     // Without Episode History there is nothing to say here.
     val showAttention = (extras != null || problemLines.isNotEmpty()) && shown("attention", attentionLines.isNotEmpty())
     val showTuners = shown("tuners")
-    val showFresh = shown("fresh")
+    // Jellyfin: the rows below follow the web client's Home, and New recordings has its own switch
+    // (off by default: the Recordings row badges new recordings).
+    val webRows = !Jdvr.isNextPvr && prefs.homeRows == com.mackandall.jdvr.data.Prefs.ROWS_WEB
+    val showFresh = shown(prefs.freshKey(Jdvr.isNextPvr))
     val showLibraries = shown("libraries")
     val row1 = showLive || showWeather || showNow
     val row2 = showNext || showAttention || showTuners
@@ -319,11 +324,22 @@ fun HomeScreen(
                 Column(Modifier.fillMaxSize().verticalScroll(page)) {
                     // The tiles' own lists and the library rows scroll as ever.
                     CompositionLocalProvider(LocalBringIntoViewSpec provides tvScroll) {
+                    // Following the web without New recordings: the first row shows under the tiles, as on the web.
+                    val peek =
+                        if (webRows && !showFresh && showLibraries) {
+                            when (tileRows) {
+                                0 -> pageHeight - 70.dp
+                                1 -> 236.dp
+                                else -> 132.dp
+                            }
+                        } else {
+                            0.dp
+                        }
                     Column(
                         Modifier
                             .fillMaxWidth()
-                            .height(pageHeight)
-                            .padding(start = 28.dp, top = 16.dp, end = 28.dp, bottom = 20.dp),
+                            .height(pageHeight - peek)
+                            .padding(start = 28.dp, top = 16.dp, end = 28.dp, bottom = if (peek > 0.dp) 8.dp else 20.dp),
                     ) {
                         // The clock and date (and the drive's free space); the weather has a tile of its own.
                         Row(Modifier.padding(bottom = 12.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -474,13 +490,15 @@ fun HomeScreen(
                                 }
                             }
                         }
-                        if (!row1 && !row2 && !showFresh) {
+                        if (!row1 && !row2 && !showFresh && peek == 0.dp) {
                             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                                 Text("Turn Home's tiles on in Settings › Home.", color = Jc.Muted, fontSize = 18.sp)
                             }
                         }
                     }
-                    if (showLibraries) {
+                    if (showLibraries && webRows) {
+                        WebHomeRows(onOpenLibraryItem, onOpenLibrary, returnPoster, entry, onReturned, Modifier.onFocusChanged { inRows = it.hasFocus })
+                    } else if (showLibraries) {
                         LibraryRows(onOpenLibraryItem, returnPoster, entry, onReturned, Modifier.onFocusChanged { inRows = it.hasFocus })
                     } else if (returnPoster != null) {
                         LaunchedEffect(Unit) { onReturned() }
@@ -583,11 +601,146 @@ private fun LibraryRows(
     }
 }
 
+/** One of the web Home's rows: library tiles ("My media") or posters. */
+private data class WebRow(
+    val key: String,
+    val title: String,
+    val items: List<LibItem> = emptyList(),
+    // The library its posters are in; null for Continue watching / Next up (looked up on OK).
+    val library: UUID? = null,
+    val newBadges: Boolean = false,
+    val libraries: List<Library> = emptyList(),
+)
+
+private var webRowsCache: Pair<String, List<WebRow>> = "" to emptyList()
+
+/**
+ * Home's rows as the web client's Home has them, in the order chosen in its Settings › Home:
+ * My media, Continue watching, Next up, and Recently added in each library (less those left out of
+ * "Latest" there, or turned off here). Live TV's sections are the tiles above; music and books
+ * aren't for this TV.
+ */
+@Composable
+private fun WebHomeRows(
+    onOpen: (UUID, LibItem) -> Unit,
+    onOpenLibrary: (UUID) -> Unit,
+    returnPoster: UUID?,
+    entry: FocusRequester,
+    onReturned: () -> Unit,
+    modifier: Modifier,
+) {
+    val prefs = Jdvr.prefs
+    val scope = rememberCoroutineScope()
+    var rows by remember { mutableStateOf(webRowsCache.takeIf { it.first == Jdvr.serverKey }?.second.orEmpty()) }
+    LaunchedEffect(prefs.hiddenLibraries, prefs.homeHiddenLibraries, prefs.libraryOrder) {
+        while (true) {
+            val b = Jdvr.backend
+            attempt { b.libraries() }?.let { all ->
+                val libs = all.filter { it.id.toString() !in prefs.hiddenLibraries }.inMenuOrder()
+                val sections = b.homeSections() ?: listOf("smalllibrarytiles", "resume", "nextup", "latestmedia")
+                val excluded = b.latestExcluded()
+                val recordings = b.recordingLibraries()
+                val out = mutableListOf<WebRow>()
+                sections.distinct().forEach { section ->
+                    when (section) {
+                        "smalllibrarytiles", "librarybuttons" -> if (libs.isNotEmpty()) out += WebRow("media", "My media", libraries = libs)
+                        "resume" -> b.resumeItems(16)?.takeIf { it.isNotEmpty() }?.let { out += WebRow("resume", "Continue watching", it) }
+                        "nextup" -> b.nextUp(16)?.takeIf { it.isNotEmpty() }?.let { out += WebRow("nextup", "Next up", it) }
+                        "latestmedia" ->
+                            libs.filter { it.id !in excluded && it.id.toString() !in prefs.homeHiddenLibraries }.forEach { l ->
+                                b.latestIn(l.id)?.takeIf { it.isNotEmpty() }?.let { out += WebRow("latest-${l.id}", "Recently added in ${l.name}", it, l.id, newBadges = l.id in recordings) }
+                            }
+                    }
+                }
+                rows = out
+                webRowsCache = Jdvr.serverKey to out
+                // The poster is gone (deleted, or no longer in a row): focus goes to Watch live.
+                if (returnPoster != null && out.none { r -> r.items.any { it.id == returnPoster } }) onReturned()
+            }
+            delay(5 * 60_000L)
+        }
+    }
+    // The same poster can be in two rows (Continue watching and its library's): focus goes back to the first.
+    val backRow = rows.indexOfFirst { r -> r.items.any { it.id == returnPoster } }
+    Column(modifier.fillMaxWidth().padding(start = 28.dp, end = 28.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        rows.forEachIndexed { ri, row ->
+            key(row.key) {
+                Text(row.title, color = Jc.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                if (row.key == "media") {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)) {
+                        itemsIndexed(row.libraries, key = { _, it -> it.id }) { i, lib ->
+                            LibraryTile(lib, if (i == 0) Modifier.focusProperties { left = FocusRequester.Cancel } else Modifier) { onOpenLibrary(lib.id) }
+                        }
+                    }
+                } else {
+                    val start = if (ri == backRow) row.items.indexOfFirst { it.id == returnPoster }.coerceAtLeast(0) else 0
+                    LazyRow(
+                        state =
+                            androidx.compose.foundation.lazy
+                                .rememberLazyListState(initialFirstVisibleItemIndex = start),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
+                    ) {
+                        itemsIndexed(row.items, key = { _, it -> it.id }) { i, item ->
+                            val back = ri == backRow && item.id == returnPoster
+                            val m =
+                                Modifier
+                                    .then(if (i == 0) Modifier.focusProperties { left = FocusRequester.Cancel } else Modifier)
+                                    .then(if (back) Modifier.focusRequester(entry).onFocusChanged { if (it.isFocused) onReturned() } else Modifier)
+                            PosterCard(item, m, newBadge = row.newBadges) {
+                                val lib = row.library
+                                if (lib != null) {
+                                    onOpen(lib, item)
+                                } else {
+                                    // Continue watching / Next up: the library it's in (any shown one if that's hidden).
+                                    scope.launch {
+                                        val shown = row.libraries.ifEmpty { rows.firstOrNull { it.key == "media" }?.libraries.orEmpty() }
+                                        val found = Jdvr.backend.libraryOf(item.seriesId ?: item.id)
+                                        val target = found?.takeIf { f -> shown.isEmpty() || shown.any { it.id == f } } ?: shown.firstOrNull()?.id ?: found
+                                        target?.let { onOpen(it, item) }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** A library in My media: its picture, its name under it. */
+@Composable
+private fun LibraryTile(
+    lib: Library,
+    modifier: Modifier,
+    onClick: () -> Unit,
+) {
+    Column(Modifier.width(196.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Surface(
+            onClick = onClick,
+            modifier = modifier.fillMaxWidth().aspectRatio(16f / 9f),
+            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(9.dp)),
+            colors = ClickableSurfaceDefaults.colors(containerColor = homePanel2(), focusedContainerColor = homePanel2()),
+            border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(3.dp, Jc.Focus))),
+            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.06f),
+        ) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(lib.name, color = Jc.Muted, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                AsyncImage(model = Jdvr.backend.imageUrl(lib.id, 240), contentDescription = lib.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            }
+        }
+        Text(lib.name, color = Jc.Text, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
 /** A library poster: the show's for an episode; its name, and the episode or year under it. */
 @Composable
 private fun PosterCard(
     item: LibItem,
     modifier: Modifier,
+    // The recordings' row: "N new" / "New" on what's unwatched, as New recordings had.
+    newBadge: Boolean = false,
     onClick: () -> Unit,
 ) {
     Column(Modifier.width(132.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -601,7 +754,31 @@ private fun PosterCard(
         ) {
             Box(Modifier.fillMaxSize()) {
                 AsyncImage(model = Jdvr.backend.imageUrl(item.seriesId ?: item.id, 330), contentDescription = item.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                val badge = item.unplayed?.takeIf { it > 0 && item.type == "Series" }?.toString()
+                if (newBadge) {
+                    val n = if (item.type == "Series") item.unplayed ?: 0 else if (item.played) 0 else 1
+                    if (n > 0) {
+                        Text(
+                            if (n > 1) "$n new" else "New",
+                            color = Jc.Text,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier =
+                                Modifier
+                                    .align(Alignment.BottomStart)
+                                    .padding(6.dp)
+                                    .background(Jc.Ink.copy(alpha = 0.85f), RoundedCornerShape(5.dp))
+                                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+                // Started, not finished (Continue watching): how far in.
+                val total = (item.runtimeMin ?: 0) * 60_000
+                if (item.resumeMs > 0 && total > 0) {
+                    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(4.dp).background(Jc.Ink.copy(alpha = 0.7f))) {
+                        Box(Modifier.fillMaxHeight().fillMaxWidth((item.resumeMs.toFloat() / total).coerceIn(0.03f, 1f)).background(Jc.Focus))
+                    }
+                }
+                val badge = item.unplayed?.takeIf { it > 0 && item.type == "Series" && !newBadge }?.toString()
                 badge?.let {
                     Text(
                         it,

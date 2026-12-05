@@ -580,6 +580,7 @@ fun AppRoot(
                                     place = place.copy(homePoster = item.id)
                                     goTo(Place(Screen.Library, libraryId = lib, openLibItem = item))
                                 },
+                                onOpenLibrary = { goTo(Place(Screen.Library, libraryId = it)) },
                                 returnPoster = place.homePoster,
                                 onReturned = { place = place.copy(homePoster = null) },
                             )

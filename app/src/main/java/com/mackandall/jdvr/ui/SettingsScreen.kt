@@ -310,6 +310,15 @@ fun SettingsScreen(
             selected = preset,
             otherLabel = "Your own",
         ) { it?.let(prefs::applyHomePreset) }
+        val webRows = !Jdvr.isNextPvr && prefs.homeRows == Prefs.ROWS_WEB
+        if (!Jdvr.isNextPvr) {
+            Options(
+                label = "Rows under the tiles",
+                help = "Like Jellyfin's web Home: its sections in the order set in the web client's Settings › Home (My media, Continue watching, Next up, Recently added in each library), less libraries left out of Latest there; new recordings get \"N new\" on the Recordings row. JDVR's own: New recordings under the tiles, then a Recently added row per library.",
+                options = listOf(Opt(Prefs.ROWS_WEB, "Like the web"), Opt(Prefs.ROWS_OWN, "JDVR's own")),
+                selected = prefs.homeRows,
+            ) { prefs.changeHomeRows(it) }
+        }
         listOf(
             Triple("live", "Back to live", false),
             Triple("weather", "Weather tile", false),
@@ -317,14 +326,18 @@ fun SettingsScreen(
             Triple("next", "Recording next", false),
             Triple("attention", "Needs attention", true),
             Triple("tuners", "Tuners and recordings drive", false),
-            Triple("fresh", "New recordings", false),
-            Triple("libraries", "Recently added in each library", false),
+            Triple(prefs.freshKey(Jdvr.isNextPvr), "New recordings", false),
+            Triple("libraries", if (webRows) "Jellyfin's Home rows" else "Recently added in each library", false),
         ).forEach { (key, label, auto) ->
             val v = prefs.homeTile(key)
             Options(
                 label = label,
                 help =
-                    if (key == "libraries") {
+                    if (key == "libraries" && webRows) {
+                        "The web Home's rows under the tiles (▼ from the tiles). Choose which libraries get a Recently added row below; ones hidden from the menu are left out."
+                    } else if (key == "freshWeb") {
+                        "The strip of new recordings under the tiles. Off by default here: the Recordings row shows them, marked \"N new\"."
+                    } else if (key == "libraries") {
                         "A row per library under Home, newest first, like the web client's home page (▼ from New recordings). Choose which libraries below (a library holding the recordings folder repeats New recordings); ones hidden from the menu are left out."
                     } else if (auto) {
                         "Auto: only while there is something to show. The other tiles grow into the room it leaves."

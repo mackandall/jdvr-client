@@ -5,6 +5,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.HttpMethod
+import org.jellyfin.sdk.api.client.extensions.displayPreferencesApi
 import org.jellyfin.sdk.api.client.extensions.imageApi
 import org.jellyfin.sdk.api.client.extensions.itemsApi
 import org.jellyfin.sdk.api.client.extensions.libraryApi
@@ -13,6 +14,7 @@ import org.jellyfin.sdk.api.client.extensions.mediaInfoApi
 import org.jellyfin.sdk.api.client.extensions.mediaSegmentsApi
 import org.jellyfin.sdk.api.client.extensions.playStateApi
 import org.jellyfin.sdk.api.client.extensions.tvShowsApi
+import org.jellyfin.sdk.api.client.extensions.userApi
 import org.jellyfin.sdk.api.client.extensions.userLibraryApi
 import org.jellyfin.sdk.api.client.extensions.userViewsApi
 import org.jellyfin.sdk.api.client.extensions.videosApi
@@ -789,6 +791,65 @@ class JellyfinBackend private constructor(
             }
         }
 
+    // The web client keeps its Home screen in the "usersettings" display preferences (client
+    // "emby"), homesection0..9; unset ones fall back to its defaults.
+    override suspend fun homeSections(): List<String>? =
+        attempt {
+            val prefs =
+                io {
+                    api.displayPreferencesApi
+                        .getDisplayPreferences(displayPreferencesId = "usersettings", userId = Jdvr.userId, client = "emby")
+                        .content.customPrefs
+                }
+            (0 until WEB_HOME_DEFAULTS.size).map { i -> prefs["homesection$i"]?.takeIf { it.isNotBlank() } ?: WEB_HOME_DEFAULTS[i] }
+        }
+
+    override suspend fun latestExcluded(): Set<UUID> =
+        attempt {
+            io {
+                api.userApi
+                    .getCurrentUser()
+                    .content.configuration
+                    ?.latestItemsExcludes
+                    .orEmpty()
+                    .toSet()
+            }
+        } ?: emptySet()
+
+    override suspend fun nextUp(limit: Int): List<LibItem>? =
+        attempt {
+            io {
+                api.tvShowsApi
+                    .getNextUp(userId = Jdvr.userId, limit = limit, fields = listOf(ItemFields.TAGS), enableResumable = false)
+                    .content
+                    .items
+                    .filterNot { it.isLiveBuffer() }
+                    .map(::toLibItem)
+            }
+        }
+
+    override suspend fun recordingLibraries(): Set<UUID> =
+        attempt {
+            io {
+                api.liveTvApi
+                    .getRecordingFolders(userId = Jdvr.userId)
+                    .content.items
+                    .map { it.id }
+                    .toSet()
+            }
+        } ?: emptySet()
+
+    override suspend fun libraryOf(itemId: UUID): UUID? =
+        attempt {
+            io {
+                api.libraryApi
+                    .getAncestors(itemId = itemId, userId = Jdvr.userId)
+                    .content
+                    .lastOrNull { it.type == BaseItemKind.COLLECTION_FOLDER || it.type == BaseItemKind.USER_VIEW }
+                    ?.id
+            }
+        }
+
     override suspend fun setPlayed(
         id: UUID,
         played: Boolean,
@@ -999,3 +1060,6 @@ internal fun realEpisode(season: Int?, episode: Int?): Int? = if (season == null
  * left out of the library lists (needs [ItemFields.TAGS] in the query).
  */
 private fun org.jellyfin.sdk.model.api.BaseItemDto.isLiveBuffer(): Boolean = tags?.any { it.equals("Live buffer", ignoreCase = true) } == true
+
+// The web client's Home sections when the user never changed them (jellyfin-web's own defaults).
+private val WEB_HOME_DEFAULTS = listOf("smalllibrarytiles", "resume", "resumeaudio", "resumebook", "livetv", "nextup", "latestmedia", "none", "none", "none")

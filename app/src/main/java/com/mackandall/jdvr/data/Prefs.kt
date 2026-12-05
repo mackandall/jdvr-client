@@ -734,6 +734,18 @@ class Prefs(
         }
     }
 
+    /** Jellyfin: Home's rows follow the web client's Home ([ROWS_WEB]), or JDVR's own ([ROWS_OWN]). */
+    var homeRows by mutableStateOf(p.getString("homeRows", ROWS_WEB) ?: ROWS_WEB)
+        private set
+
+    fun changeHomeRows(v: String) {
+        homeRows = v
+        p.edit().putString("homeRows", v).apply()
+    }
+
+    /** New recordings' key: following the web, a switch of its own (off: the Recordings row has them). */
+    fun freshKey(nextPvr: Boolean) = if (!nextPvr && homeRows == ROWS_WEB) "freshWeb" else "fresh"
+
     fun applyHomePreset(name: String) {
         HOME_PRESETS[name]?.forEach { (k, v) -> changeHomeTile(k, v) }
     }
@@ -918,7 +930,11 @@ class Prefs(
         const val MEDIUM_BORDER = "medium"
 
         // Home's tiles, row by row, and the presets of Settings › Home.
-        val HOME_TILES = listOf("live", "weather", "now", "next", "attention", "tuners", "fresh", "libraries")
+        val HOME_TILES = listOf("live", "weather", "now", "next", "attention", "tuners", "fresh", "freshWeb", "libraries")
+
+        // Home's rows under the tiles (Jellyfin): the web client's Home sections, or JDVR's own.
+        const val ROWS_WEB = "web"
+        const val ROWS_OWN = "own"
         const val PROBLEMS_POPUP = "popup"
         const val PROBLEMS_QUIET = "quiet"
         const val PROBLEMS_SILENT = "silent"
@@ -927,9 +943,9 @@ class Prefs(
         const val EVERYTHING = "everything"
         val HOME_PRESETS =
             linkedMapOf(
-                CALM to mapOf("live" to "on", "weather" to "off", "now" to "auto", "next" to "on", "attention" to "auto", "tuners" to "off", "fresh" to "on", "libraries" to "on"),
-                STANDARD to mapOf("live" to "on", "weather" to "on", "now" to "auto", "next" to "on", "attention" to "auto", "tuners" to "off", "fresh" to "on", "libraries" to "on"),
-                EVERYTHING to mapOf("live" to "on", "weather" to "on", "now" to "on", "next" to "on", "attention" to "on", "tuners" to "on", "fresh" to "on", "libraries" to "on"),
+                CALM to mapOf("live" to "on", "weather" to "off", "now" to "auto", "next" to "on", "attention" to "auto", "tuners" to "off", "fresh" to "on", "freshWeb" to "off", "libraries" to "on"),
+                STANDARD to mapOf("live" to "on", "weather" to "on", "now" to "auto", "next" to "on", "attention" to "auto", "tuners" to "off", "fresh" to "on", "freshWeb" to "off", "libraries" to "on"),
+                EVERYTHING to mapOf("live" to "on", "weather" to "on", "now" to "on", "next" to "on", "attention" to "on", "tuners" to "on", "fresh" to "on", "freshWeb" to "off", "libraries" to "on"),
             )
         const val MAGNIFY = "magnify"
         const val WAVE = "wave"
