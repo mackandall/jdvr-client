@@ -513,6 +513,52 @@ class Prefs(
             else -> !c.holidays
         }
 
+    // Events hidden on this TV (their event id: every day of a repeating one), and the ones to be
+    // reminded of. Nothing changes in Google.
+    var hiddenEvents by mutableStateOf(p.getStringSet("hiddenEvents", emptySet())?.toSet() ?: emptySet())
+        private set
+    var remindEvents by mutableStateOf(p.getStringSet("remindEvents", emptySet())?.toSet() ?: emptySet())
+        private set
+
+    // Reminders on screen before an event: for the ones chosen (Remind me), for all, or none; and how long before.
+    var eventReminders by mutableStateOf(p.getString("eventReminders", REMIND_CHOSEN) ?: REMIND_CHOSEN)
+        private set
+    var reminderMinutes by mutableStateOf(p.getInt("reminderMinutes", 30))
+        private set
+
+    fun hideEvent(eventId: Long) {
+        hiddenEvents = hiddenEvents + eventId.toString()
+        p.edit().putStringSet("hiddenEvents", hiddenEvents).apply()
+    }
+
+    fun unhideAllEvents() {
+        hiddenEvents = emptySet()
+        p.edit().putStringSet("hiddenEvents", hiddenEvents).apply()
+    }
+
+    fun toggleRemind(eventId: Long) {
+        val id = eventId.toString()
+        remindEvents = if (id in remindEvents) remindEvents - id else remindEvents + id
+        p.edit().putStringSet("remindEvents", remindEvents).apply()
+    }
+
+    fun reminds(eventId: Long): Boolean =
+        when (eventReminders) {
+            REMIND_ALL -> true
+            REMIND_CHOSEN -> eventId.toString() in remindEvents
+            else -> false
+        }
+
+    fun changeEventReminders(v: String) {
+        eventReminders = v
+        p.edit().putString("eventReminders", v).apply()
+    }
+
+    fun changeReminderMinutes(v: Int) {
+        reminderMinutes = v
+        p.edit().putInt("reminderMinutes", v).apply()
+    }
+
     fun changeCalendarShown(
         c: TvCalendar,
         v: Boolean,
@@ -903,6 +949,8 @@ class Prefs(
         const val ASK = "ask"
         const val AUTO = "auto"
         const val OFF = "off"
+        const val REMIND_CHOSEN = "chosen"
+        const val REMIND_ALL = "all"
         const val ON = "on"
         const val CURRENT = "current"
         const val ARCHIVED = "archived"

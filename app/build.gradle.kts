@@ -83,6 +83,8 @@ dependencies {
     implementation(libs.media3.ffmpeg.decoder)
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
+    // Your week: an event's "Open on your phone" QR code.
+    implementation(libs.zxing.core)
     implementation(libs.jellyfin.core)
     implementation(libs.jellyfin.api)
     implementation(libs.jellyfin.api.okhttp)

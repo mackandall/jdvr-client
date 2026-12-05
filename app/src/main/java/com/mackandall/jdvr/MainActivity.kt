@@ -664,6 +664,8 @@ fun AppRoot(
                 )
             }
         }
+        // Your week's calendar: a card before an event starts (Settings › Home › Event reminders).
+        com.mackandall.jdvr.ui.EventReminders()
         // New problems on the server (a failed recording, a stuck tuner): a popup when the app opens.
         com.mackandall.jdvr.ui.ProblemsPopup(
             resumed = librariesLoad,

@@ -20,11 +20,15 @@ data class TvCalendar(
     val color: Int,
     // Google's holiday calendars: left out until chosen (they'd fill every week).
     val holidays: Boolean,
+    // The account's own calendar (named after its address): shown as "Main calendar".
+    val primary: Boolean = false,
 )
 
 /** One event, in this TV's time. All-day events run from the start of [start]'s day. */
 data class CalendarEvent(
     val key: String,
+    val eventId: Long,
+    val calendarId: Long,
     val title: String,
     val location: String?,
     val start: LocalDateTime,
@@ -32,6 +36,15 @@ data class CalendarEvent(
     val allDay: Boolean,
     val calendar: String,
     val color: Int,
+    val description: String? = null,
+    // The repeat rule ("FREQ=WEEKLY;BYDAY=SU"), for "Every Sunday".
+    val rrule: String? = null,
+)
+
+/** What the details panel adds: who's invited, and the event's Google Calendar link. */
+data class EventExtras(
+    val guests: List<String>,
+    val link: String?,
 )
 
 /**
@@ -73,6 +86,7 @@ object TvCalendars {
                                     account = c.getString(2).orEmpty(),
                                     color = c.getInt(3),
                                     holidays = owner.contains("#holiday@"),
+                                    primary = owner.equals(c.getString(2).orEmpty(), ignoreCase = true),
                                 )
                         }
                     }
@@ -114,6 +128,8 @@ object TvCalendars {
                             CalendarContract.Instances.CALENDAR_ID,
                             CalendarContract.Instances.CALENDAR_DISPLAY_NAME,
                             CalendarContract.Instances.DISPLAY_COLOR,
+                            CalendarContract.Instances.DESCRIPTION,
+                            CalendarContract.Instances.RRULE,
                         ),
                         "${CalendarContract.Instances.CALENDAR_ID} IN (${calendarIds.joinToString(",")})",
                         null,
@@ -132,6 +148,8 @@ object TvCalendars {
                             out +=
                                 CalendarEvent(
                                     key = "${c.getLong(0)}-${c.getLong(3)}",
+                                    eventId = c.getLong(0),
+                                    calendarId = c.getLong(6),
                                     title = c.getString(1)?.takeIf { it.isNotBlank() } ?: "(No title)",
                                     location = c.getString(2)?.takeIf { it.isNotBlank() },
                                     start = s,
@@ -139,10 +157,80 @@ object TvCalendars {
                                     allDay = allDay,
                                     calendar = c.getString(7).orEmpty(),
                                     color = c.getInt(8),
+                                    description = c.getString(9)?.takeIf { it.isNotBlank() },
+                                    rrule = c.getString(10)?.takeIf { it.isNotBlank() },
                                 )
                         }
                     }
             }
             out
+        }
+
+    /**
+     * Guests, and the event's page on Google Calendar (for the phone: the QR code). The link is
+     * Google's own "eid": the event's Google id and its calendar's address, base64; none for an
+     * event that isn't Google's.
+     */
+    suspend fun extras(
+        context: Context,
+        e: CalendarEvent,
+    ): EventExtras =
+        withContext(Dispatchers.IO) {
+            if (!permitted(context)) return@withContext EventExtras(emptyList(), null)
+            val r = context.contentResolver
+            val guests =
+                runCatching {
+                    r
+                        .query(
+                            CalendarContract.Attendees.CONTENT_URI,
+                            arrayOf(CalendarContract.Attendees.ATTENDEE_NAME, CalendarContract.Attendees.ATTENDEE_EMAIL),
+                            "${CalendarContract.Attendees.EVENT_ID} = ?",
+                            arrayOf(e.eventId.toString()),
+                            null,
+                        )?.use { c ->
+                            buildList {
+                                while (c.moveToNext()) {
+                                    val name = c.getString(0)?.takeIf { it.isNotBlank() } ?: c.getString(1)?.substringBefore('@')
+                                    name?.let { add(it) }
+                                }
+                            }
+                        }
+                }.getOrNull().orEmpty()
+            val syncId =
+                runCatching {
+                    r
+                        .query(
+                            android.content.ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, e.eventId),
+                            arrayOf(CalendarContract.Events._SYNC_ID),
+                            null,
+                            null,
+                            null,
+                        )?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+                }.getOrNull()
+            val owner =
+                runCatching {
+                    r
+                        .query(
+                            android.content.ContentUris.withAppendedId(CalendarContract.Calendars.CONTENT_URI, e.calendarId),
+                            arrayOf(CalendarContract.Calendars.OWNER_ACCOUNT, CalendarContract.Calendars.ACCOUNT_TYPE),
+                            null,
+                            null,
+                            null,
+                        )?.use { c -> if (c.moveToFirst() && c.getString(1) == "com.google") c.getString(0) else null }
+                }.getOrNull()
+            val link =
+                if (syncId.isNullOrBlank() || owner.isNullOrBlank()) {
+                    null
+                } else {
+                    // A repeating event's one day: "<id>_<UTC start>"; the link opens that day's.
+                    val id = syncId.substringBefore('_')
+                    val eid =
+                        android.util.Base64.encodeToString(
+                            "$id $owner".toByteArray(),
+                            android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING or android.util.Base64.URL_SAFE,
+                        )
+                    "https://www.google.com/calendar/event?eid=$eid"
+                }
+            EventExtras(guests.distinct(), link)
         }
 }

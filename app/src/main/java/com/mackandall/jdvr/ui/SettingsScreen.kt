@@ -1106,6 +1106,27 @@ private fun CalendarRows() {
         }
         return
     }
+    Options(
+        label = "   Event reminders",
+        help = "A card at the top of the screen before an event starts, over whatever is on. Chosen: the events you set Remind me on (OK on an event in Your week).",
+        options = listOf(Opt(Prefs.REMIND_CHOSEN, "Chosen events"), Opt(Prefs.REMIND_ALL, "All events"), Opt(Prefs.OFF, "Off")),
+        selected = prefs.eventReminders,
+    ) { prefs.changeEventReminders(it) }
+    if (prefs.eventReminders != Prefs.OFF) {
+        Options(
+            label = "   Remind",
+            help = "How long before the event starts.",
+            options = listOf(Opt(10, "10 min before"), Opt(15, "15 min"), Opt(30, "30 min"), Opt(60, "1 hour")),
+            selected = prefs.reminderMinutes,
+        ) { prefs.changeReminderMinutes(it) }
+    }
+    if (prefs.hiddenEvents.isNotEmpty()) {
+        Choice(
+            label = "   Hidden events",
+            help = "Events hidden on this TV (OK on an event, Hide on this TV). They're still in Google Calendar.",
+            value = "Show all ${prefs.hiddenEvents.size} again",
+        ) { prefs.unhideAllEvents() }
+    }
     val list = calendars ?: return
     if (list.isEmpty()) {
         Text("   No calendars on this TV (it isn't signed in to a Google account).", color = Jc.Muted, fontSize = 15.sp, modifier = Modifier.padding(vertical = 6.dp))
@@ -1113,7 +1134,7 @@ private fun CalendarRows() {
     }
     list.forEach { c ->
         Options(
-            label = "   " + c.name,
+            label = "   " + (if (c.primary) "Main calendar" else c.name.trim()),
             help = c.account.ifBlank { "This TV's calendar." } + if (c.holidays) " (holidays: off unless chosen)" else "",
             options = listOf(Opt(true, "Shown"), Opt(false, "Hidden")),
             selected = prefs.calendarShown(c),

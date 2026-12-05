@@ -116,6 +116,8 @@ fun YourWeek(
     var openDay by remember { mutableStateOf<LocalDate?>(null) }
     var program by remember { mutableStateOf<Program?>(null) }
     var note by remember { mutableStateOf<String?>(null) }
+    // A calendar event opened (OK on it on the day page).
+    var openEvent by remember { mutableStateOf<CalendarEvent?>(null) }
     val symbols = rememberMarkSymbols()
     val scope = rememberCoroutineScope()
     // The family's calendar (Settings › Home › Calendar): the TV's Google account's calendars, the
@@ -139,8 +141,10 @@ fun YourWeek(
             if (!prefs.calendarOn || !TvCalendars.permitted(context)) {
                 emptyList()
             } else {
-                val ids = TvCalendars.calendars(context).filter { prefs.calendarShown(it) }.map { it.id }.toSet()
-                TvCalendars.events(context, ids, LocalDate.now(), 7)
+                val cals = TvCalendars.calendars(context).filter { prefs.calendarShown(it) }
+                // A Google account's own calendar is named after its address: "Main calendar" reads better.
+                val names = cals.associate { it.id to if (it.primary) "Main calendar" else it.name.trim() }
+                TvCalendars.events(context, cals.map { it.id }.toSet(), LocalDate.now(), 7).map { it.copy(calendar = names[it.calendarId] ?: it.calendar) }
             }
     }
 
@@ -171,9 +175,10 @@ fun YourWeek(
     val byDay = items.groupBy { it.start.toLocalDate() }
     // An event on each day it covers (a weekend trip shows on both days), all-day ones first.
     val eventsByDay =
-        remember(events, dates) {
+        remember(events, dates, prefs.hiddenEvents) {
             dates.associateWith { d ->
                 events
+                    .filter { e -> e.eventId.toString() !in prefs.hiddenEvents }
                     .filter { e ->
                         val last = if (e.allDay || e.end.toLocalTime() == java.time.LocalTime.MIDNIGHT) e.end.minusNanos(1) else e.end
                         !d.isBefore(e.start.toLocalDate()) && !d.isAfter(last.toLocalDate().coerceAtLeast(e.start.toLocalDate()))
@@ -185,8 +190,8 @@ fun YourWeek(
     var focusedDay by remember { mutableStateOf(today) }
     var backTo by remember { mutableStateOf<LocalDate?>(null) }
 
-    BackHandler(enabled = openDay == null && program == null) { onClose() }
-    BackHandler(enabled = openDay != null && program == null) {
+    BackHandler(enabled = openDay == null && program == null && openEvent == null) { onClose() }
+    BackHandler(enabled = openDay != null && program == null && openEvent == null) {
         backTo = openDay
         openDay = null
     }
@@ -237,7 +242,7 @@ fun YourWeek(
                 week = week,
                 items = byDay[day].orEmpty(),
                 events = eventsByDay[day].orEmpty(),
-                panelOpen = program != null,
+                panelOpen = program != null || openEvent != null,
                 previous = withItems.lastOrNull { it.isBefore(day) },
                 next = withItems.firstOrNull { it.isAfter(day) },
                 note = note,
@@ -245,6 +250,7 @@ fun YourWeek(
                     note = null
                     openDay = it
                 },
+                onOpenEvent = { openEvent = it },
                 onOpen = { item ->
                     val id = item.r.programId?.toUuid()
                     if (id == null) {
@@ -257,6 +263,15 @@ fun YourWeek(
                     }
                 },
             )
+        }
+        openEvent?.let { e ->
+            BackHandler { openEvent = null }
+            ProgramActionsHost(onDismiss = { openEvent = null }) {
+                EventPanel(e, week) { msg ->
+                    note = msg
+                    openEvent = null
+                }
+            }
         }
         program?.let { p ->
             fun close() {
@@ -552,6 +567,7 @@ private fun DayPage(
     next: LocalDate?,
     note: String?,
     onDay: (LocalDate) -> Unit,
+    onOpenEvent: (CalendarEvent) -> Unit,
     onOpen: (WeekItem) -> Unit,
 ) {
     val prefs = Jdvr.prefs
@@ -566,8 +582,11 @@ private fun DayPage(
     fun keyOf(row: Any) = if (row is WeekItem) "r" + row.r.timerId else "e" + (row as CalendarEvent).key
     LaunchedEffect(date) { rows.firstOrNull()?.let { rowFocus.getOrPut(keyOf(it)) { FocusRequester() } }?.focusSoon(1500) }
     LaunchedEffect(panelOpen) {
-        if (!panelOpen) opened?.let { rowFocus[it] }?.focusSoon(1000)
+        // Back to the row that opened it (or, a hidden event's gone, the first).
+        if (!panelOpen) (opened?.let { rowFocus[it] }?.takeIf { opened in rows.map(::keyOf) } ?: rows.firstOrNull()?.let { rowFocus[keyOf(it)] })?.focusSoon(1000)
     }
+    // The footer follows the focused row: a recording opens its programme, an event its details.
+    var focusedIsEvent by remember(date) { mutableStateOf(rows.firstOrNull() is CalendarEvent) }
     Column(
         Modifier
             .fillMaxSize()
@@ -604,14 +623,17 @@ private fun DayPage(
                 }
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(bottom = 8.dp)) {
                     items(rows, key = { keyOf(it) }) { row ->
-                        val focus = Modifier.focusRequester(rowFocus.getOrPut(keyOf(row)) { FocusRequester() })
+                        val focus = Modifier.focusRequester(rowFocus.getOrPut(keyOf(row)) { FocusRequester() }).onFocusChanged { if (it.isFocused) focusedIsEvent = row is CalendarEvent }
                         if (row is WeekItem) {
                             AgendaRow(row, week, focus) {
                                 opened = keyOf(row)
                                 onOpen(row)
                             }
                         } else {
-                            EventRow(row as CalendarEvent, date, week, focus)
+                            EventRow(row as CalendarEvent, date, week, focus) {
+                                opened = keyOf(row)
+                                onOpenEvent(row)
+                            }
                         }
                     }
                 }
@@ -619,7 +641,7 @@ private fun DayPage(
         }
         Row(Modifier.fillMaxWidth()) {
             Text("Weather beside each item is the forecast for when it starts", color = Jc.Muted, fontSize = 11.sp, modifier = Modifier.weight(1f))
-            Text("▲ ▼  " + (if (events.isEmpty()) "Recording" else "Item") + (if (items.isEmpty()) "" else "   ·   OK  Programme") + "   ·   ◄ ►  Day   ·   Back  Week", color = Jc.Muted, fontSize = 11.sp)
+            Text("▲ ▼  " + (if (events.isEmpty()) "Recording" else "Item") + "   ·   OK  " + (if (focusedIsEvent) "Details" else "Programme") + "   ·   ◄ ►  Day   ·   Back  Week", color = Jc.Muted, fontSize = 11.sp)
         }
     }
 }
@@ -737,16 +759,17 @@ private fun AgendaRow(
     }
 }
 
-/** A calendar event on the day page: focusable with the recordings, nothing to open. */
+/** A calendar event on the day page: OK opens its details. */
 @Composable
 private fun EventRow(
     e: CalendarEvent,
     date: LocalDate,
     week: WeatherWeek?,
     modifier: Modifier,
+    onClick: () -> Unit,
 ) {
     Surface(
-        onClick = {},
+        onClick = onClick,
         modifier = modifier.fillMaxWidth(),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
         colors = ClickableSurfaceDefaults.colors(containerColor = seePanel(), focusedContainerColor = Jc.FocusFill, contentColor = Jc.Text, focusedContentColor = Jc.Text),
@@ -775,7 +798,7 @@ private fun EventRow(
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Text(e.title, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 e.location?.let { Text(it, color = Jc.Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                Text(e.calendar.ifBlank { "Calendar" }, color = c, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                Text(e.calendar.ifBlank { "Calendar" } + (if (Jdvr.prefs.reminds(e.eventId) && !e.allDay) "  ·  reminder ${Jdvr.prefs.reminderMinutes} min before" else ""), color = c, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
             }
             val h = if (e.allDay || e.start.toLocalDate() != date) null else week?.hourAt(e.start)
             if (h != null) {
