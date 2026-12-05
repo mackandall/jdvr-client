@@ -234,7 +234,11 @@ fun EventReminders() {
     val done = remember { mutableSetOf<String>() }
     LaunchedEffect(prefs.calendarOn, prefs.eventReminders, prefs.reminderMinutes) {
         if (!prefs.calendarOn || prefs.eventReminders == Prefs.OFF) return@LaunchedEffect
+        var minutes = 0
         while (true) {
+            // Every 15 minutes, ask Android to sync (its own schedule can lag behind a phone's change).
+            if (minutes % 15 == 0) TvCalendars.syncNow(context)
+            minutes++
             if (TvCalendars.permitted(context)) {
                 val ids = TvCalendars.calendars(context).filter { prefs.calendarShown(it) }.map { it.id }.toSet()
                 val now = LocalDateTime.now()

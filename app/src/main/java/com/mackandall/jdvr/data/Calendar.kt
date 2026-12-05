@@ -233,4 +233,49 @@ object TvCalendars {
                 }
             EventExtras(guests.distinct(), link)
         }
+
+    /**
+     * Ask Android to sync the calendars now (as a calendar app's refresh does) instead of waiting
+     * for its own schedule: each account that has a calendar here.
+     */
+    suspend fun syncNow(context: Context) =
+        withContext(Dispatchers.IO) {
+            if (!permitted(context)) return@withContext
+            runCatching {
+                val accounts = mutableSetOf<android.accounts.Account>()
+                context.contentResolver
+                    .query(
+                        CalendarContract.Calendars.CONTENT_URI,
+                        arrayOf(CalendarContract.Calendars.ACCOUNT_NAME, CalendarContract.Calendars.ACCOUNT_TYPE),
+                        null,
+                        null,
+                        null,
+                    )?.use { c ->
+                        while (c.moveToNext()) {
+                            val name = c.getString(0) ?: continue
+                            val type = c.getString(1) ?: continue
+                            if (type != CalendarContract.ACCOUNT_TYPE_LOCAL) accounts += android.accounts.Account(name, type)
+                        }
+                    }
+                val extras =
+                    android.os.Bundle().apply {
+                        putBoolean(android.content.ContentResolver.SYNC_EXTRAS_MANUAL, true)
+                        putBoolean(android.content.ContentResolver.SYNC_EXTRAS_EXPEDITED, true)
+                    }
+                accounts.forEach { android.content.ContentResolver.requestSync(it, CalendarContract.AUTHORITY, extras) }
+            }
+        }
+
+    /** Calls [onChange] (on the main thread) whenever the calendar store changes, e.g. a sync landed. */
+    fun watch(
+        context: Context,
+        onChange: () -> Unit,
+    ): () -> Unit {
+        val observer =
+            object : android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
+                override fun onChange(selfChange: Boolean) = onChange()
+            }
+        runCatching { context.contentResolver.registerContentObserver(android.net.Uri.parse("content://" + CalendarContract.AUTHORITY), true, observer) }
+        return { runCatching { context.contentResolver.unregisterContentObserver(observer) } }
+    }
 }

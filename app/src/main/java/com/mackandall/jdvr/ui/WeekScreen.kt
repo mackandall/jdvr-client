@@ -136,6 +136,22 @@ fun YourWeek(
             askCalendar.launch(android.Manifest.permission.READ_CALENDAR)
         }
     }
+    // Fresh events: ask Android to sync now, and reload whenever the calendar store changes
+    // (that sync landing, a few seconds to a minute later), a second apart at most.
+    LaunchedEffect(calendarTick == 0, prefs.calendarOn) {
+        if (prefs.calendarOn) TvCalendars.syncNow(context)
+    }
+    var storeChanged by remember { mutableStateOf(0) }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        val stop = TvCalendars.watch(context) { storeChanged++ }
+        onDispose { stop() }
+    }
+    LaunchedEffect(storeChanged) {
+        if (storeChanged > 0) {
+            kotlinx.coroutines.delay(1000)
+            calendarTick++
+        }
+    }
     LaunchedEffect(calendarTick, prefs.calendarChoices, prefs.calendarOn) {
         events =
             if (!prefs.calendarOn || !TvCalendars.permitted(context)) {
