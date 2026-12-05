@@ -118,6 +118,13 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    // Navigation sounds (Android TV's own ticks) for presses the app took.
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        val handled = super.dispatchKeyEvent(event)
+        runCatching { com.mackandall.jdvr.ui.NavSounds.after(window.decorView, event, handled) }
+        return handled
+    }
+
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         testHooks(intent)
@@ -491,6 +498,7 @@ fun AppRoot(
         // and the next OK started whatever was selected there (another recording over the live
         // channel). Focus can't enter it, and any key that still reaches it is dropped.
         val playerUp = playingChannel != null || playingRecording != null || multiviewUp
+        androidx.compose.runtime.SideEffect { com.mackandall.jdvr.ui.NavSounds.playerUp = playerUp }
         @Composable
         fun strip(
             modifier: Modifier,

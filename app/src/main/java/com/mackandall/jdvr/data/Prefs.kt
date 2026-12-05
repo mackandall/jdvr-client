@@ -480,6 +480,15 @@ class Prefs(
             .apply()
     }
 
+    // Navigation sounds: Android TV's own ticks when the TV's System sounds are on (true), or none.
+    var navSounds by mutableStateOf(p.getBoolean("navSounds", true))
+        private set
+
+    fun changeNavSounds(v: Boolean) {
+        navSounds = v
+        p.edit().putBoolean("navSounds", v).apply()
+    }
+
     fun changeFahrenheit(v: Boolean) {
         fahrenheit = v
         p.edit().putBoolean("fahrenheit", v).apply()

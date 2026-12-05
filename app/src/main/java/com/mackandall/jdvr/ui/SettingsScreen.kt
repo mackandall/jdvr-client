@@ -283,6 +283,12 @@ fun SettingsScreen(
             value = "Arrange…",
             modifier = Modifier.focusRequester(menuButton),
         ) { menuPage = true }
+        Options(
+            label = "Navigation sounds",
+            help = "Android TV's own ticks as you move and press OK, as on the TV's home screen. They follow the TV's System sounds (Settings › Device preferences › Sound on the TV); never over a picture.",
+            options = listOf(Opt(true, "Follow the TV"), Opt(false, "Off")),
+            selected = prefs.navSounds,
+        ) { prefs.changeNavSounds(it) }
         Section("Home")
         // Home's tiles: a preset, or each one On, Off or (two of them) Auto.
         val preset = prefs.homePreset()
