@@ -40,8 +40,6 @@ out=build/release
 rm -rf "$out"
 mkdir -p "$out"
 cp "$apk" "$out/jdvr.apk"
-# The same APK named with its version, for telling downloads apart (jdvr.apk keeps the links working).
-cp "$apk" "$out/jdvr-$version.apk"
 (cd "$out" && sha256sum jdvr.apk > jdvr.apk.sha256)
 sum=$(cut -d' ' -f1 "$out/jdvr.apk.sha256")
 
@@ -65,11 +63,11 @@ On the TV, in the Downloader app (or any browser that can install apps), open:
 
 \`https://github.com/$repo/releases/latest/download/jdvr.apk\`
 
-Or from a computer: \`adb install -r jdvr.apk\`. \`jdvr-$version.apk\` is the same file, named with its version. An update installs over the version before and keeps you signed in.
+Or from a computer: \`adb install -r jdvr.apk\`. An update installs over the version before and keeps you signed in.
 
 SHA-256 of jdvr.apk: \`$sum\`
 EOF
 
 gh release create "$tag" --draft --target "$(git rev-parse HEAD)" --title "JDVR $version" \
-    --notes-file "$notes" "$out/jdvr.apk" "$out/jdvr-$version.apk" "$out/jdvr.apk.sha256"
+    --notes-file "$notes" "$out/jdvr.apk" "$out/jdvr.apk.sha256"
 echo "Draft $tag made (versionName $version). Publish it on GitHub when ready."
