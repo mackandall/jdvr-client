@@ -35,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -252,6 +253,35 @@ private fun DrawScope.bolt(
 
 @Composable
 fun WeatherTile(
+    w: WeatherNow?,
+    place: String?,
+    modifier: Modifier,
+    background: Color,
+    cell: Color,
+    // OK opens Your week; the tile is then focusable like a list line.
+    onClick: (() -> Unit)? = null,
+    focus: androidx.compose.ui.focus.FocusRequester? = null,
+    leftmost: Boolean = false,
+) {
+    if (onClick != null) {
+        Surface(
+            onClick = onClick,
+            modifier =
+                modifier
+                    .then(if (focus != null) Modifier.focusRequester(focus) else Modifier)
+                    .then(if (leftmost) Modifier.focusProperties { left = androidx.compose.ui.focus.FocusRequester.Cancel } else Modifier),
+            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(14.dp)),
+            colors = ClickableSurfaceDefaults.colors(containerColor = background, focusedContainerColor = background, contentColor = Jc.Text, focusedContentColor = Jc.Text),
+            border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(2.dp, Jc.Focus))),
+            scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+        ) { WeatherTileBody(w, place, Modifier, Color.Transparent, cell) }
+    } else {
+        WeatherTileBody(w, place, modifier, background, cell)
+    }
+}
+
+@Composable
+private fun WeatherTileBody(
     w: WeatherNow?,
     place: String?,
     modifier: Modifier,

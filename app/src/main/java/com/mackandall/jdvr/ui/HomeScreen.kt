@@ -282,6 +282,11 @@ fun HomeScreen(
     val spare = remember { FocusRequester() }
     val liveEntry = if (returnPoster == null) entry else spare
 
+    // Your week (OK on the weather tile), over Home; Back puts focus on the tile again.
+    var weekOpen by remember { mutableStateOf(false) }
+    val weatherFocus = remember { FocusRequester() }
+    var weekClosed by remember { mutableStateOf(false) }
+
     val w = weather
     androidx.compose.runtime.CompositionLocalProvider(LocalSeeThrough provides (w != null)) {
         Box(Modifier.fillMaxSize()) {
@@ -360,7 +365,16 @@ fun HomeScreen(
                                 }
                                 val ww = animatedWeight(if (showWeather) 2f else 0f, instant = !settled)
                                 if (ww > 0.01f) {
-                                    WeatherTile(w, prefs.weatherPlace?.name?.substringBefore(','), Modifier.weight(ww).fillMaxHeight(), homePanel(), homePanel2())
+                                    WeatherTile(
+                                        w,
+                                        prefs.weatherPlace?.name?.substringBefore(','),
+                                        Modifier.weight(ww).fillMaxHeight(),
+                                        homePanel(),
+                                        homePanel2(),
+                                        onClick = { weekOpen = true },
+                                        focus = weatherFocus,
+                                        leftmost = !showLive,
+                                    )
                                 }
                                 val wn = animatedWeight(if (showNow) 2f else 0f, instant = !settled)
                                 if (wn > 0.01f) {
@@ -448,6 +462,22 @@ fun HomeScreen(
                     }
                     }
                 }
+                }
+            }
+            if (weekOpen) {
+                YourWeek(
+                    onClose = {
+                        weekOpen = false
+                        weekClosed = true
+                    },
+                    onPlayChannel = onPlayChannel,
+                    onPlayRecording = onPlayRecording,
+                )
+            }
+            if (weekClosed) {
+                LaunchedEffect(Unit) {
+                    weatherFocus.focusSoon(1000)
+                    weekClosed = false
                 }
             }
         }

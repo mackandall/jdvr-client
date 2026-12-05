@@ -1,0 +1,644 @@
+package com.mackandall.jdvr.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.tv.material3.Border
+import androidx.tv.material3.ClickableSurfaceDefaults
+import androidx.tv.material3.Surface
+import androidx.tv.material3.Text
+import coil3.compose.AsyncImage
+import com.mackandall.jdvr.PlayRecording
+import com.mackandall.jdvr.data.Channel
+import com.mackandall.jdvr.data.Jdvr
+import com.mackandall.jdvr.data.Program
+import com.mackandall.jdvr.data.Upcoming
+import com.mackandall.jdvr.data.Weather
+import com.mackandall.jdvr.data.WeatherDay
+import com.mackandall.jdvr.data.WeatherHour
+import com.mackandall.jdvr.data.WeatherWeek
+import com.mackandall.jdvr.data.attempt
+import com.mackandall.jdvr.data.toUuid
+import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.UUID
+
+/*
+ * Your week (OK on Home's weather tile): the weather now and for the next 24 hours, and seven day
+ * columns with each day's weather and scheduled recordings. OK on a day with something on it
+ * opens that day in full: its weather hour by hour and every recording, with the forecast for
+ * when it starts. OK on a recording there opens the programme's actions, as in the guide.
+ */
+
+private val Hour = DateTimeFormatter.ofPattern("h a")
+private val LongDay = DateTimeFormatter.ofPattern("EEEE, MMMM d")
+private val ShortDate = DateTimeFormatter.ofPattern("MMM d")
+private val ShortDay = DateTimeFormatter.ofPattern("EEE")
+
+/** A scheduled recording on the week page, with its times in this TV's zone. */
+private class WeekItem(
+    val r: Upcoming,
+    val start: LocalDateTime,
+    val end: LocalDateTime?,
+    val channel: Channel?,
+)
+
+private fun local(iso: String): LocalDateTime? = runCatching { LocalDateTime.ofInstant(Instant.parse(iso), ZoneId.systemDefault()) }.getOrNull()
+
+@Composable
+fun YourWeek(
+    onClose: () -> Unit,
+    onPlayChannel: (UUID) -> Unit,
+    onPlayRecording: (PlayRecording) -> Unit,
+) {
+    val prefs = Jdvr.prefs
+    var week by remember { mutableStateOf<WeatherWeek?>(null) }
+    var weatherFailed by remember { mutableStateOf(false) }
+    var schedule by remember { mutableStateOf<List<Upcoming>?>(null) }
+    var scheduleLoaded by remember { mutableStateOf(false) }
+    var channels by remember { mutableStateOf<List<Channel>>(emptyList()) }
+    var reload by remember { mutableStateOf(0) }
+    var openDay by remember { mutableStateOf<LocalDate?>(null) }
+    var program by remember { mutableStateOf<Program?>(null) }
+    var note by remember { mutableStateOf<String?>(null) }
+    val symbols = rememberMarkSymbols()
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(Unit) {
+        val place = prefs.weatherPlace
+        if (place == null) {
+            weatherFailed = true
+        } else {
+            launch { attempt { Weather.week(place, prefs.fahrenheit) }.let { if (it == null) weatherFailed = true else week = it } }
+        }
+        launch { channels = attempt { Jdvr.backend.channels() }.orEmpty() }
+    }
+    LaunchedEffect(reload) {
+        schedule = attempt { Jdvr.backend.schedule() }
+        scheduleLoaded = true
+    }
+
+    val today = LocalDate.now()
+    val dates = week?.days?.map { it.date }?.takeIf { it.isNotEmpty() } ?: (0L..6L).map { today.plusDays(it) }
+    val items =
+        remember(schedule, channels) {
+            schedule.orEmpty().mapNotNull { r ->
+                val s = local(r.start) ?: return@mapNotNull null
+                val ch = channels.firstOrNull { it.number == r.channelNumber && r.channelNumber != null } ?: channels.firstOrNull { it.name == r.channelName }
+                WeekItem(r, s, local(r.end), ch)
+            }.sortedBy { it.start }
+        }
+    val byDay = items.groupBy { it.start.toLocalDate() }
+    val dayFocus = remember { dates.associateWith { FocusRequester() } }
+    var focusedDay by remember { mutableStateOf(today) }
+    var backTo by remember { mutableStateOf<LocalDate?>(null) }
+
+    BackHandler(enabled = openDay == null && program == null) { onClose() }
+    BackHandler(enabled = openDay != null && program == null) {
+        backTo = openDay
+        openDay = null
+    }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Jc.Ink)
+            // Focus stays on this page (◄ from the first day would otherwise open the menu or reach Home's tiles behind).
+            .focusProperties { onExit = { cancelFocusChange() } }
+            .focusGroup(),
+    ) {
+        val day = openDay
+        if (day == null) {
+            WeekPage(
+                week = week,
+                weatherFailed = weatherFailed,
+                dates = dates,
+                byDay = byDay,
+                scheduleLoaded = scheduleLoaded,
+                scheduleFailed = scheduleLoaded && schedule == null,
+                dayFocus = dayFocus,
+                focusedDay = focusedDay,
+                onFocusDay = { focusedDay = it },
+                onOpenDay = { if (byDay[it].orEmpty().isNotEmpty()) openDay = it },
+            )
+            LaunchedEffect(Unit) {
+                (dayFocus[backTo ?: today] ?: dayFocus[dates.first()])?.focusSoon(1500)
+                backTo = null
+            }
+        } else {
+            val withItems = dates.filter { byDay[it].orEmpty().isNotEmpty() }
+            DayPage(
+                date = day,
+                week = week,
+                items = byDay[day].orEmpty(),
+                panelOpen = program != null,
+                previous = withItems.lastOrNull { it.isBefore(day) },
+                next = withItems.firstOrNull { it.isAfter(day) },
+                note = note,
+                onDay = {
+                    note = null
+                    openDay = it
+                },
+                onOpen = { item ->
+                    val id = item.r.programId?.toUuid()
+                    if (id == null) {
+                        note = "This recording has no guide entry to open."
+                    } else {
+                        scope.launch {
+                            val p = attempt { Jdvr.backend.program(id) }
+                            if (p == null) note = "Couldn't find it in the guide (it may have just ended)." else program = p
+                        }
+                    }
+                },
+            )
+        }
+        program?.let { p ->
+            fun close() {
+                program = null
+            }
+            BackHandler { close() }
+            ProgramActionsHost(onDismiss = { close() }) {
+                ProgramPanel(
+                    program = p,
+                    channel = channels.firstOrNull { it.id == p.channelId },
+                    symbols = symbols,
+                    onWatch = {
+                        close()
+                        onPlayChannel(p.channelId)
+                    },
+                    onPlayItem = {
+                        close()
+                        onPlayRecording(it)
+                    },
+                    onWatchFromStart = { itemId ->
+                        close()
+                        onPlayRecording(PlayRecording(itemId, startMs = 0L))
+                    },
+                    onChanged = { reload++ },
+                    onClose = { close() },
+                    onActed = { msg ->
+                        note = msg
+                        close()
+                        reload++
+                    },
+                )
+            }
+        }
+    }
+}
+
+// ---- the week -----------------------------------------------------------------------------------
+
+@Composable
+private fun WeekPage(
+    week: WeatherWeek?,
+    weatherFailed: Boolean,
+    dates: List<LocalDate>,
+    byDay: Map<LocalDate, List<WeekItem>>,
+    scheduleLoaded: Boolean,
+    scheduleFailed: Boolean,
+    dayFocus: Map<LocalDate, FocusRequester>,
+    focusedDay: LocalDate,
+    onFocusDay: (LocalDate) -> Unit,
+    onOpenDay: (LocalDate) -> Unit,
+) {
+    val prefs = Jdvr.prefs
+    val today = LocalDate.now()
+    Column(Modifier.fillMaxSize().padding(start = 28.dp, top = 18.dp, end = 28.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Header("Your week", prefs.weatherPlace?.name, LocalDateTime.now().let { it.format(LongDay) + " · " + it.time() })
+        Row(Modifier.fillMaxWidth().height(146.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            NowPanel(week, weatherFailed, Modifier.width(300.dp).fillMaxHeight())
+            HoursPanel(week, Modifier.weight(1f).fillMaxHeight())
+        }
+        Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            dates.forEach { date ->
+                DayColumn(
+                    date = date,
+                    weather = week?.days?.firstOrNull { it.date == date },
+                    items = byDay[date].orEmpty(),
+                    focus = dayFocus[date],
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    onFocused = { onFocusDay(date) },
+                    onClick = { onOpenDay(date) },
+                )
+            }
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(7.dp).background(Jc.Recording, RoundedCornerShape(50)))
+                Text(
+                    when {
+                        !scheduleLoaded -> "Loading the schedule…"
+                        scheduleFailed -> "Couldn't load the schedule from the server."
+                        else -> "Recording"
+                    },
+                    color = if (scheduleFailed) Jc.Amber else Jc.Muted,
+                    fontSize = 11.sp,
+                )
+            }
+            val name = if (focusedDay == today) "today" else focusedDay.format(DateTimeFormatter.ofPattern("EEEE"))
+            val hint = if (byDay[focusedDay].orEmpty().isNotEmpty()) "OK  ${name.replaceFirstChar { it.uppercase() }} in full" else "Nothing scheduled"
+            Text("◄ ►  Day   ·   $hint   ·   Back  Home", color = Jc.Muted, fontSize = 11.sp)
+        }
+    }
+}
+
+@Composable
+private fun Header(
+    title: String,
+    place: String?,
+    right: String,
+) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+        Text(title, color = Jc.Title, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        place?.let { Text(it, color = Jc.Muted, fontSize = 13.sp, modifier = Modifier.padding(start = 12.dp, bottom = 3.dp)) }
+        Box(Modifier.weight(1f))
+        Text(right, color = Jc.Muted, fontSize = 13.sp, modifier = Modifier.padding(bottom = 3.dp))
+    }
+}
+
+@Composable
+private fun NowPanel(
+    week: WeatherWeek?,
+    failed: Boolean,
+    modifier: Modifier,
+) {
+    Column(modifier.background(Jc.Panel, RoundedCornerShape(12.dp)).padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.SpaceBetween) {
+        if (week == null) {
+            Text("WEATHER", color = Jc.Muted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text(if (failed) (if (Jdvr.prefs.weatherPlace == null) "Set your town in Settings › Home." else "Couldn't load the weather.") else "Loading…", color = Jc.Muted, fontSize = 15.sp)
+            return@Column
+        }
+        val n = week.now
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            WeatherIcon(n.sky, n.isDay, 46.dp)
+            Column {
+                Text("${n.temperature}°", color = Jc.Text, fontSize = 36.sp, fontWeight = FontWeight.Bold, lineHeight = 38.sp)
+                val hl = if (n.high != null && n.low != null) " · High ${n.high}° Low ${n.low}°" else ""
+                Text(n.label + hl, color = Jc.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        val today = week.days.firstOrNull()
+        val facts =
+            listOfNotNull(
+                "Feels like" to "${week.feelsLike}°",
+                "Wind" to "${week.wind} ${week.windUnit} ${week.windFrom}",
+                "Humidity" to "${week.humidity}%",
+                today?.sunrise?.let { "Sunrise" to it.time() },
+                today?.sunset?.let { "Sunset" to it.time() },
+                week.uv?.let { "UV" to "$it ${uvWord(it)}" },
+            )
+        facts.chunked(3).forEach { row ->
+            Row(Modifier.fillMaxWidth()) {
+                row.forEach { (k, v) ->
+                    Column(Modifier.weight(1f)) {
+                        Text(k, color = Jc.Muted, fontSize = 10.sp, lineHeight = 12.sp)
+                        Text(v, color = Jc.Text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, lineHeight = 15.sp)
+                    }
+                }
+                repeat(3 - row.size) { Box(Modifier.weight(1f)) }
+            }
+        }
+    }
+}
+
+private fun uvWord(uv: Int) =
+    when {
+        uv <= 2 -> "Low"
+        uv <= 5 -> "Moderate"
+        uv <= 7 -> "High"
+        uv <= 10 -> "Very high"
+        else -> "Extreme"
+    }
+
+@Composable
+private fun HoursPanel(
+    week: WeatherWeek?,
+    modifier: Modifier,
+) {
+    Column(modifier.background(Jc.Panel, RoundedCornerShape(12.dp)).padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        val hours = week?.hoursFromNow().orEmpty().take(24)
+        Row(Modifier.fillMaxWidth()) {
+            Text("NEXT 24 HOURS", color = Jc.Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            rainSummary(hours)?.let { Text(it, color = Jc.Muted, fontSize = 11.sp) }
+        }
+        Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            hours.filterIndexed { i, _ -> i % 3 == 0 }.take(8).forEachIndexed { i, h ->
+                Column(
+                    Modifier.weight(1f).fillMaxHeight().background(Jc.Panel2, RoundedCornerShape(8.dp)).padding(vertical = 5.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(if (i == 0) "Now" else h.time.format(Hour), color = Jc.Muted, fontSize = 11.sp, maxLines = 1)
+                    WeatherIcon(h.sky, h.isDay, 24.dp)
+                    Text("${h.temperature}°", color = Jc.Text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Text("${h.chance ?: 0}%", color = if ((h.chance ?: 0) >= 40) RainBlue else Jc.Muted, fontSize = 10.sp)
+                }
+            }
+        }
+    }
+}
+
+private val RainBlue = Color(0xFF8FC1EE)
+
+/** "Rain ends around 8 PM" / "Rain likely from 3 PM" over the next 24 hours, or nothing. */
+private fun rainSummary(hours: List<WeatherHour>): String? {
+    if (hours.isEmpty()) return null
+    val wet = { h: WeatherHour -> (h.chance ?: 0) >= 50 }
+    return if (wet(hours.first())) {
+        hours.firstOrNull { !wet(it) }?.let { "Rain or snow ends around ${it.time.format(Hour)}" } ?: "Rain or snow most of the day"
+    } else {
+        hours.firstOrNull(wet)?.let { "Rain or snow likely from ${it.time.format(Hour)}" } ?: "No rain expected"
+    }
+}
+
+@Composable
+private fun DayColumn(
+    date: LocalDate,
+    weather: WeatherDay?,
+    items: List<WeekItem>,
+    focus: FocusRequester?,
+    modifier: Modifier,
+    onFocused: () -> Unit,
+    onClick: () -> Unit,
+) {
+    val today = LocalDate.now()
+    Surface(
+        onClick = onClick,
+        modifier =
+            modifier
+                .then(if (focus != null) Modifier.focusRequester(focus) else Modifier)
+                .onFocusChanged { if (it.isFocused) onFocused() },
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
+        colors = ClickableSurfaceDefaults.colors(containerColor = Jc.Panel, focusedContainerColor = Jc.FocusFill, contentColor = Jc.Text, focusedContentColor = Jc.Text),
+        border =
+            ClickableSurfaceDefaults.border(
+                border = Border(BorderStroke(2.dp, Jc.Line)),
+                focusedBorder = Border(BorderStroke(2.dp, Jc.Focus)),
+            ),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+    ) {
+        Column(Modifier.fillMaxSize().padding(horizontal = 9.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+                Text(if (date == today) "Today" else date.format(ShortDay), fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Text(date.format(ShortDate), color = Jc.Muted, fontSize = 10.sp)
+            }
+            if (weather != null) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    WeatherIcon(weather.sky, true, 26.dp)
+                    Text("${weather.high}°", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text("${weather.low}°", color = Jc.Muted, fontSize = 12.sp)
+                }
+                Box(Modifier.fillMaxWidth().height(4.dp).background(Jc.Line, RoundedCornerShape(3.dp))) {
+                    Box(Modifier.fillMaxWidth(weather.chance.coerceIn(2, 100) / 100f).fillMaxHeight().background(RainBlue, RoundedCornerShape(3.dp)))
+                }
+                Text("${weather.chance}% · ${weather.label}", color = Jc.Muted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Box(Modifier.fillMaxWidth().height(1.dp).background(Jc.Line))
+            // As many as fit (one line each), the last place saying how many more.
+            androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                val fit = maxOf(1, ((maxHeight.value + 6f) / 32f).toInt())
+                val shown = if (items.size > fit) items.take(fit - 1) else items
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (items.isEmpty()) Text("Nothing scheduled", color = Jc.Muted, fontSize = 12.sp)
+                    shown.forEach { it ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                            Box(Modifier.padding(top = 4.dp).size(6.dp).background(Jc.Recording, RoundedCornerShape(50)))
+                            Column {
+                                Text(it.start.time(), color = Jc.Muted, fontSize = 10.sp, maxLines = 1, lineHeight = 12.sp)
+                                Text(it.r.name, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, lineHeight = 15.sp)
+                            }
+                        }
+                    }
+                    if (items.size > shown.size) Text("+${items.size - shown.size} more", color = Jc.Muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    }
+}
+
+// ---- one day in full -----------------------------------------------------------------------------
+
+@Composable
+private fun DayPage(
+    date: LocalDate,
+    week: WeatherWeek?,
+    items: List<WeekItem>,
+    // The programme panel is up: when it closes, focus goes back to the row that opened it.
+    panelOpen: Boolean,
+    previous: LocalDate?,
+    next: LocalDate?,
+    note: String?,
+    onDay: (LocalDate) -> Unit,
+    onOpen: (WeekItem) -> Unit,
+) {
+    val prefs = Jdvr.prefs
+    val rowFocus = remember(date) { mutableMapOf<String, FocusRequester>() }
+    var opened by remember(date) { mutableStateOf<String?>(null) }
+    LaunchedEffect(date) { items.firstOrNull()?.let { rowFocus.getOrPut(it.r.timerId) { FocusRequester() } }?.focusSoon(1500) }
+    LaunchedEffect(panelOpen) {
+        if (!panelOpen) opened?.let { rowFocus[it] }?.focusSoon(1000)
+    }
+    Column(
+        Modifier
+            .fillMaxSize()
+            .padding(start = 28.dp, top = 18.dp, end = 28.dp, bottom = 12.dp)
+            .onPreviewKeyEvent { e ->
+                if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                when (e.key) {
+                    Key.DirectionLeft -> {
+                        previous?.let(onDay)
+                        true
+                    }
+                    Key.DirectionRight -> {
+                        next?.let(onDay)
+                        true
+                    }
+                    else -> false
+                }
+            },
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        val nav = listOfNotNull(previous?.let { "◄ " + it.format(DateTimeFormatter.ofPattern("EEEE")) }, next?.let { it.format(DateTimeFormatter.ofPattern("EEEE")) + " ►" }).joinToString("   ·   ")
+        Header(date.format(LongDay), prefs.weatherPlace?.name, nav)
+        Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            DayWeather(date, week, Modifier.width(246.dp).fillMaxHeight())
+            Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+                    Text("THE DAY", color = Jc.Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    Text(note ?: (items.size.let { "$it recording" + if (it == 1) "" else "s" }), color = if (note != null) Jc.Amber else Jc.Muted, fontSize = 11.sp)
+                }
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(bottom = 8.dp)) {
+                    items(items, key = { it.r.timerId }) { item ->
+                        AgendaRow(item, week, Modifier.focusRequester(rowFocus.getOrPut(item.r.timerId) { FocusRequester() })) {
+                            opened = item.r.timerId
+                            onOpen(item)
+                        }
+                    }
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth()) {
+            Text("Weather beside each recording is the forecast for when it starts", color = Jc.Muted, fontSize = 11.sp, modifier = Modifier.weight(1f))
+            Text("▲ ▼  Recording   ·   OK  Programme   ·   ◄ ►  Day   ·   Back  Week", color = Jc.Muted, fontSize = 11.sp)
+        }
+    }
+}
+
+@Composable
+private fun DayWeather(
+    date: LocalDate,
+    week: WeatherWeek?,
+    modifier: Modifier,
+) {
+    Column(modifier.background(Jc.Panel, RoundedCornerShape(12.dp)).padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        val d = week?.days?.firstOrNull { it.date == date }
+        if (week == null || d == null) {
+            Text("WEATHER", color = Jc.Muted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text(if (week == null) "No weather for this day." else "Beyond the forecast.", color = Jc.Muted, fontSize = 14.sp)
+            return@Column
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            WeatherIcon(d.sky, true, 40.dp)
+            Column {
+                Text("${d.high}° / ${d.low}°", color = Jc.Text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Text("${d.label} · ${d.chance}% chance of rain or snow", color = Jc.Muted, fontSize = 11.sp, maxLines = 2, lineHeight = 13.sp)
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+            d.sunrise?.let { Fact("Sunrise", it.time()) }
+            d.sunset?.let { Fact("Sunset", it.time()) }
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Jc.Line))
+        // Every two hours from 6 AM (today: from this hour) to 10 PM.
+        val now = week.at.withMinute(0).withSecond(0).withNano(0)
+        val hours = week.hours.filter { it.time.toLocalDate() == date && it.time.hour in 6..22 && it.time.hour % 2 == 0 && !it.time.isBefore(now.minusHours(1)) }
+        hours.forEachIndexed { i, h ->
+            Row(
+                Modifier.fillMaxWidth().background(if (i % 2 == 0) Jc.Panel2 else Color.Transparent, RoundedCornerShape(8.dp)).padding(horizontal = 6.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(h.time.format(Hour), color = Jc.Muted, fontSize = 11.sp, modifier = Modifier.width(42.dp))
+                WeatherIcon(h.sky, h.isDay, 16.dp)
+                Text(h.label, color = Jc.Text, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 8.dp))
+                Text("${h.temperature}°", color = Jc.Text, fontSize = 12.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.End, modifier = Modifier.width(32.dp))
+                Text("${h.chance ?: 0}%", color = Jc.Muted, fontSize = 10.sp, textAlign = TextAlign.End, modifier = Modifier.width(32.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun Fact(
+    k: String,
+    v: String,
+) {
+    Column {
+        Text(k, color = Jc.Muted, fontSize = 10.sp)
+        Text(v, color = Jc.Text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
+private fun AgendaRow(
+    item: WeekItem,
+    week: WeatherWeek?,
+    modifier: Modifier,
+    onClick: () -> Unit,
+) {
+    val r = item.r
+    Surface(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth(),
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
+        colors = ClickableSurfaceDefaults.colors(containerColor = Jc.Panel, focusedContainerColor = Jc.FocusFill, contentColor = Jc.Text, focusedContentColor = Jc.Text),
+        border =
+            ClickableSurfaceDefaults.border(
+                border = Border(BorderStroke(2.dp, Jc.Line)),
+                focusedBorder = Border(BorderStroke(2.dp, Jc.Focus)),
+            ),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+    ) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.width(76.dp)) {
+                Text(item.start.time(), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                item.end?.let { Text("to ${it.time()}", color = Jc.Muted, fontSize = 10.sp) }
+            }
+            Box(Modifier.width(58.dp).height(36.dp).background(Jc.Panel2, RoundedCornerShape(6.dp)).padding(4.dp), contentAlignment = Alignment.Center) {
+                val logo = item.channel?.logoUrl
+                if (logo != null) {
+                    AsyncImage(model = logo, contentDescription = item.channel.name, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+                } else {
+                    Text(r.channelName ?: r.channelNumber ?: "", fontSize = 9.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text(r.name, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val detail = listOfNotNull(r.seasonEpisode, r.episodeTitle?.takeIf { it.isNotBlank() }, listOfNotNull(r.channelNumber, r.channelName).joinToString(" ").takeIf { it.isNotBlank() }, if (r.isRepeat) "Repeat" else null)
+                if (detail.isNotEmpty()) Text(detail.joinToString(" · "), color = Jc.Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val how =
+                    when (r.kind) {
+                        "favourite" -> "favourite: ${r.favourite ?: "Recording Favourites"}"
+                        "series" -> "series recording"
+                        else -> "one-off"
+                    }
+                Text((if (r.recordingNow) "● Recording now · " else "● Will record · ") + how, color = Jc.Recording, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            }
+            val h = week?.hourAt(item.start)
+            if (h != null) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    WeatherIcon(h.sky, h.isDay, 22.dp)
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text("${h.temperature}°", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text(h.label, color = Jc.Muted, fontSize = 9.sp, maxLines = 1)
+                    }
+                }
+            }
+        }
+    }
+}
