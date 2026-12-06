@@ -70,6 +70,7 @@ enum class Screen(
     LiveTv("Live TV", "livetv"),
     RecordedShows("Recorded Shows", "recorded"),
     Library("Library", "libraries"),
+    Music("Music", "music"),
     Scheduled("Scheduled", "scheduled"),
     Series("Series", "series"),
     Trash("Trash", "trash"),
@@ -263,6 +264,7 @@ fun AppRoot(
     var hasTrash by remember { mutableStateOf(false) }
     LaunchedEffect(signedIn, librariesLoad) {
         if (signedIn) attempt { Jdvr.backend.libraries() }?.let { libraries = it }
+        if (signedIn) com.mackandall.jdvr.data.Music.refreshLibraries()
         if (signedIn) hasDvr = Jdvr.backend.hasDvr()
         if (signedIn) hasTrash = attempt { Jdvr.backend.trash() }?.let { it.enabled || it.items.isNotEmpty() } == true
     }
@@ -502,6 +504,9 @@ fun AppRoot(
         // channel). Focus can't enter it, and any key that still reaches it is dropped.
         val playerUp = playingChannel != null || playingRecording != null || multiviewUp
         androidx.compose.runtime.SideEffect { com.mackandall.jdvr.ui.NavSounds.playerUp = playerUp }
+        // Music pauses when live TV (full screen, in the guide or in a corner), a recording or
+        // Multiview starts; it doesn't start again by itself.
+        LaunchedEffect(playerUp, livePicture != null) { if (playerUp || livePicture != null) com.mackandall.jdvr.player.MusicPlayer.pauseForVideo() }
         @Composable
         fun strip(
             modifier: Modifier,
@@ -633,6 +638,11 @@ fun AppRoot(
                             .TrashScreen(entry = entry)
                     }
 
+                    Screen.Music -> {
+                        com.mackandall.jdvr.ui
+                            .MusicScreen(entry = entry)
+                    }
+
                     Screen.Settings -> {
                         SettingsScreen(
                             entry = entry,
@@ -685,6 +695,12 @@ fun AppRoot(
         }
         // Your week's calendar: a card before an event starts (Settings › Home › Event reminders).
         com.mackandall.jdvr.ui.EventReminders()
+        // The music playing, while you're elsewhere in JDVR: a small card in the bottom corner.
+        if (com.mackandall.jdvr.player.MusicPlayer.active && !playerUp && !railOpen && !com.mackandall.jdvr.ui.MusicUi.nowPlayingOpen && !com.mackandall.jdvr.ui.MusicUi.menuOpen) {
+            androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.BottomEnd) {
+                com.mackandall.jdvr.ui.MiniPlayer(androidx.compose.ui.Modifier.padding(end = 24.dp, bottom = 20.dp))
+            }
+        }
         // New problems on the server (a failed recording, a stuck tuner): a popup when the app opens.
         com.mackandall.jdvr.ui.ProblemsPopup(
             resumed = librariesLoad,

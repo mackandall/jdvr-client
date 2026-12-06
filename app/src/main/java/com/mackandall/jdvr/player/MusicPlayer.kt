@@ -1,0 +1,343 @@
+package com.mackandall.jdvr.player
+
+import android.app.PendingIntent
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.os.Handler
+import android.os.Looper
+import androidx.annotation.OptIn
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.core.net.toUri
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.session.MediaController
+import androidx.media3.session.MediaSession
+import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionToken
+import com.google.common.util.concurrent.ListenableFuture
+import com.mackandall.jdvr.MainActivity
+import com.mackandall.jdvr.data.Jdvr
+import com.mackandall.jdvr.data.Music
+import com.mackandall.jdvr.data.Track
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+
+/**
+ * JDVR's music: one player for the whole app, its queue, and what the screens show of it (the
+ * track, playing or not, where it is). It plays on while JDVR is in the background ([MusicService]
+ * holds the media session), and the remote's play/pause and the TV's "now playing" reach it there.
+ * Live TV, a recording or Multiview starting pauses it ([pauseForVideo]); it never starts again by itself.
+ */
+@OptIn(UnstableApi::class)
+object MusicPlayer {
+    private lateinit var app: Context
+    private var exo: ExoPlayer? = null
+    private var controller: ListenableFuture<MediaController>? = null
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val main = Handler(Looper.getMainLooper())
+
+    /** What's queued, in play order, and which one is playing (-1: nothing). */
+    var queue by mutableStateOf<List<Track>>(emptyList())
+        private set
+    var index by mutableIntStateOf(-1)
+        private set
+    var playing by mutableStateOf(false)
+        private set
+    var buffering by mutableStateOf(false)
+        private set
+    var positionMs by mutableLongStateOf(0L)
+        private set
+    var durationMs by mutableLongStateOf(0L)
+        private set
+
+    /** A track that wouldn't play (skipped), for the Now playing screen to say. */
+    var problem by mutableStateOf<String?>(null)
+        private set
+
+    val current: Track? get() = queue.getOrNull(index)
+    val active: Boolean get() = queue.isNotEmpty()
+
+    fun init(context: Context) {
+        app = context.applicationContext
+    }
+
+    /** The player, made the first time music plays (the media session's too). */
+    internal fun player(): ExoPlayer =
+        exo ?: ExoPlayer
+            .Builder(app)
+            .setRenderersFactory(renderersFactory(app))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(OkHttpDataSource.Factory(Jdvr.http)))
+            .setAudioAttributes(
+                AudioAttributes
+                    .Builder()
+                    .setUsage(C.USAGE_MEDIA)
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                    .build(),
+                // Another app playing (YouTube) pauses the music.
+                true,
+            ).setHandleAudioBecomingNoisy(true)
+            .setWakeMode(C.WAKE_MODE_NETWORK)
+            .build()
+            .also {
+                exo = it
+                it.addListener(listener)
+            }
+
+    private var reported: Track? = null
+
+    // Tracks that failed one after another: after three, stop rather than run through the queue.
+    private var failures = 0
+
+    private val listener =
+        object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                playing = isPlaying
+                if (isPlaying) {
+                    failures = 0
+                    tick()
+                }
+            }
+
+            override fun onPlaybackStateChanged(state: Int) {
+                buffering = state == Player.STATE_BUFFERING
+                if (state == Player.STATE_ENDED) {
+                    report(null)
+                    playing = false
+                }
+                update()
+            }
+
+            override fun onMediaItemTransition(
+                item: MediaItem?,
+                reason: Int,
+            ) {
+                index = exo?.currentMediaItemIndex ?: -1
+                problem = null
+                report(current)
+                update()
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                val p = exo ?: return
+                failures++
+                timber.log.Timber.w(error, "Music: couldn't play %s", current?.name)
+                if (failures >= 3) {
+                    problem = "The server isn't playing the music (three tracks in a row failed). Try again later."
+                    p.stop()
+                    return
+                }
+                problem = "Couldn't play ${current?.name ?: "this track"}: skipped it."
+                if (p.hasNextMediaItem()) {
+                    p.seekToNextMediaItem()
+                    p.prepare()
+                    p.play()
+                } else {
+                    p.stop()
+                }
+            }
+        }
+
+    // Jellyfin's play counts: the one that finished, and the one starting.
+    private fun report(now: Track?) {
+        val before = reported
+        if (before?.id == now?.id) return
+        reported = now
+        val endedAt = positionMs
+        scope.launch {
+            before?.let { Music.report(it, started = false, positionMs = endedAt) }
+            now?.let { Music.report(it, started = true, positionMs = 0) }
+        }
+    }
+
+    private fun update() {
+        val p = exo ?: return
+        positionMs = p.currentPosition.coerceAtLeast(0)
+        durationMs = p.duration.takeIf { it != C.TIME_UNSET } ?: (current?.durationMs ?: 0L)
+    }
+
+    private val ticker =
+        object : Runnable {
+            override fun run() {
+                update()
+                if (exo?.isPlaying == true) main.postDelayed(this, 500)
+            }
+        }
+
+    private fun tick() {
+        main.removeCallbacks(ticker)
+        main.post(ticker)
+    }
+
+    private fun itemOf(t: Track): MediaItem =
+        MediaItem
+            .Builder()
+            .setMediaId(t.id.toString())
+            .setUri(Music.streamUrl(t))
+            .setMediaMetadata(
+                MediaMetadata
+                    .Builder()
+                    .setTitle(t.name)
+                    .setArtist(t.artist)
+                    .setAlbumTitle(t.album)
+                    .setArtworkUri(t.coverId?.let { Music.coverUrl(it, 600).toUri() })
+                    .build(),
+            ).build()
+
+    // The media session's service, kept bound while there's music, so it can play in the background.
+    private fun connect() {
+        if (controller != null) return
+        controller = MediaController.Builder(app, SessionToken(app, ComponentName(app, MusicService::class.java))).buildAsync()
+    }
+
+    /** Plays [tracks] from [start], in place of what was queued. */
+    fun play(
+        tracks: List<Track>,
+        start: Int = 0,
+    ) {
+        if (tracks.isEmpty()) return
+        val p = player()
+        connect()
+        problem = null
+        failures = 0
+        queue = tracks
+        p.setMediaItems(tracks.map { itemOf(it) }, start.coerceIn(0, tracks.lastIndex), 0L)
+        index = start.coerceIn(0, tracks.lastIndex)
+        p.prepare()
+        p.play()
+    }
+
+    /** Puts [tracks] right after the one playing (or plays them, with nothing queued). */
+    fun playNext(tracks: List<Track>) {
+        if (!active) return play(tracks)
+        val at = (index + 1).coerceAtMost(queue.size)
+        queue = queue.take(at) + tracks + queue.drop(at)
+        player().addMediaItems(at, tracks.map { itemOf(it) })
+    }
+
+    /** Adds [tracks] at the end of the queue (or plays them, with nothing queued). */
+    fun addToQueue(tracks: List<Track>) {
+        if (!active) return play(tracks)
+        queue = queue + tracks
+        player().addMediaItems(tracks.map { itemOf(it) })
+    }
+
+    fun toggle() {
+        val p = exo ?: return
+        if (p.isPlaying) {
+            p.pause()
+        } else {
+            if (p.playbackState == Player.STATE_ENDED) p.seekTo(0, 0L)
+            if (p.playbackState == Player.STATE_IDLE) p.prepare()
+            p.play()
+        }
+    }
+
+    fun next() {
+        val p = exo ?: return
+        if (p.hasNextMediaItem()) p.seekToNextMediaItem()
+    }
+
+    /** Back to the start of this track, or (in its first seconds) the one before. */
+    fun previous() {
+        val p = exo ?: return
+        if (p.currentPosition > 3_000 || !p.hasPreviousMediaItem()) p.seekTo(0L) else p.seekToPreviousMediaItem()
+    }
+
+    fun seekBy(ms: Long) {
+        val p = exo ?: return
+        p.seekTo((p.currentPosition + ms).coerceIn(0L, (p.duration.takeIf { it != C.TIME_UNSET } ?: Long.MAX_VALUE)))
+        update()
+    }
+
+    fun jumpTo(i: Int) {
+        val p = exo ?: return
+        if (i !in queue.indices) return
+        p.seekTo(i, 0L)
+        if (!p.isPlaying) p.play()
+    }
+
+    /** Takes a track out of the queue (the one playing: on to the next). */
+    fun remove(i: Int) {
+        val p = exo ?: return
+        if (i !in queue.indices) return
+        if (queue.size == 1) return clear()
+        queue = queue.filterIndexed { j, _ -> j != i }
+        p.removeMediaItem(i)
+        index = p.currentMediaItemIndex
+    }
+
+    /** Live TV, a recording or Multiview is starting: the music pauses (and stays paused). */
+    fun pauseForVideo() {
+        exo?.takeIf { it.isPlaying }?.pause()
+    }
+
+    /** Stops and forgets the queue (signing out, switching server). */
+    fun clear() {
+        report(null)
+        exo?.run {
+            stop()
+            clearMediaItems()
+        }
+        queue = emptyList()
+        index = -1
+        playing = false
+        positionMs = 0
+        durationMs = 0
+        problem = null
+        controller?.let { MediaController.releaseFuture(it) }
+        controller = null
+    }
+
+    internal fun sessionActivity(context: Context): PendingIntent =
+        PendingIntent.getActivity(
+            context,
+            0,
+            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+}
+
+/** Holds the music's media session, so the music plays on in the background with the TV knowing what's playing. */
+@OptIn(UnstableApi::class)
+class MusicService : MediaSessionService() {
+    private var session: MediaSession? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        MusicPlayer.init(this)
+        session =
+            MediaSession
+                .Builder(this, MusicPlayer.player())
+                .setSessionActivity(MusicPlayer.sessionActivity(this))
+                .build()
+    }
+
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
+
+    // JDVR swiped away from recents with the music paused: nothing left to keep running.
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        val p = session?.player
+        if (p == null || !p.playWhenReady || p.mediaItemCount == 0) stopSelf()
+    }
+
+    override fun onDestroy() {
+        session?.release()
+        session = null
+        super.onDestroy()
+    }
+}

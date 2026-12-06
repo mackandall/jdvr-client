@@ -54,6 +54,8 @@ fun menuPlaces(
                 val s = Screen.entries.firstOrNull { it.key == k } ?: return@forEach
                 if (s == Screen.RecordedShows && !showRecorded) return@forEach
                 if (s == Screen.Trash && !showTrash) return@forEach
+                // Music: Jellyfin with a music library (NextPVR has no music).
+                if (s == Screen.Music && !com.mackandall.jdvr.data.Music.available) return@forEach
                 if (s == Screen.Problems && problems <= 0 && selected != Screen.Problems) return@forEach
                 if (s == Screen.LiveTv && !rights.liveTv) return@forEach
                 if (s == Screen.Series && !rights.record) return@forEach

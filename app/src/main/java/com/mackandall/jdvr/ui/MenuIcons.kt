@@ -55,6 +55,7 @@ fun Screen.menuIcon(): MenuIcon =
         Screen.LiveTv -> MenuIcon.LiveTv
         Screen.RecordedShows -> MenuIcon.Recorded
         Screen.Library -> MenuIcon.Libraries
+        Screen.Music -> MenuIcon.Music
         Screen.Scheduled -> MenuIcon.Scheduled
         Screen.Series -> MenuIcon.Series
         Screen.Trash -> MenuIcon.Trash

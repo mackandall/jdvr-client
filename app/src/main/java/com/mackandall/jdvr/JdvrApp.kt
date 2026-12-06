@@ -10,6 +10,7 @@ class JdvrApp : Application() {
         super.onCreate()
         Timber.plant(if (BuildConfig.DEBUG) Timber.DebugTree() else ProblemsTree)
         Jdvr.init(this)
+        com.mackandall.jdvr.player.MusicPlayer.init(this)
     }
 }
 

@@ -136,12 +136,19 @@ object Jdvr {
         session.recentAddresses = session.recentAddresses.filterNot { it.url == url }
     }
 
+    // The music belongs to the server it came from: it stops when JDVR leaves that server.
+    private fun leaveMusic() {
+        com.mackandall.jdvr.player.MusicPlayer.clear()
+        Music.libraries = emptyList()
+    }
+
     private fun apply(s: SavedServer) {
         // The one being left keeps its last and recent channels for when it's picked again.
         val list = session.servers.map { if (isCurrent(it)) it.copy(lastChannelId = session.lastChannelId, recentChannels = session.recentChannels) else it }
         val kept = list.firstOrNull { it.sameAs(s) }
         val entry = if (kept != null) s.copy(lastChannelId = kept.lastChannelId, recentChannels = kept.recentChannels) else s
         val moving = !isCurrent(s)
+        if (moving) leaveMusic()
         session.servers = listOf(entry) + list.filterNot { it.sameAs(s) }
         if (moving) session.restoreChannels(entry)
         session.serverUrl = s.url
@@ -161,6 +168,7 @@ object Jdvr {
 
     /** Signs out of this server: it's forgotten too, so getting back in needs a sign-in. */
     fun signOut() {
+        leaveMusic()
         session.servers = session.servers.filterNot { isCurrent(it) }
         session.clear()
         api = null

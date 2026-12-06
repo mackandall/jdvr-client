@@ -931,7 +931,7 @@ private fun MenuSettings(libraries: List<Library>) {
         val child: Boolean,
     )
     val rows =
-        prefs.menuOrder.filter { it != "problems" || !Jdvr.isNextPvr }.flatMap { k ->
+        prefs.menuOrder.filter { (it != "problems" || !Jdvr.isNextPvr) && (it != "music" || com.mackandall.jdvr.data.Music.available) }.flatMap { k ->
             if (k == "libraries") {
                 listOf(MRow(k, if (prefs.librariesGrouped) "Libraries" else "Libraries (each on its own line)", false)) +
                     libs.map { MRow("lib:${it.id}", it.name, true) }
