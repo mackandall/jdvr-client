@@ -132,9 +132,10 @@ private class TeletextReader(
                 for (run in row.runs) {
                     val from = text.length
                     text.append(run.text)
-                    if (TeletextStyle.colours) {
-                        COLOURS[run.colour]?.let { text.setSpan(ForegroundColorSpan(it), from, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
-                    }
+                    // Always our own colour: left unset, the TV's caption style picks it, and its black
+                    // text (the "black on white" style) vanishes in the black box.
+                    val colour = if (TeletextStyle.colours) COLOURS[run.colour] ?: WHITE else WHITE
+                    if (text.length > from) text.setSpan(ForegroundColorSpan(colour), from, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 }
                 // Teletext subtitles sit in a black box: readable on a white picture, whatever the TV's caption style.
                 if (text.length > rowFrom) text.setSpan(BackgroundColorSpan(0xFF000000.toInt()), rowFrom, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
@@ -153,7 +154,9 @@ private class TeletextReader(
     }
 
     companion object {
-        // Teletext's colours, a little softened to read on any picture; white (and black, unreadable) stay the default.
+        private const val WHITE = 0xFFFFFFFF.toInt()
+
+        // Teletext's colours, a little softened to read on any picture; white and black (unreadable in the box) draw white.
         private val COLOURS =
             mapOf(
                 1 to 0xFFFF5A5A.toInt(),
