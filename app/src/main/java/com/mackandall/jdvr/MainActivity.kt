@@ -695,8 +695,10 @@ fun AppRoot(
         }
         // Your week's calendar: a card before an event starts (Settings › Home › Event reminders).
         com.mackandall.jdvr.ui.EventReminders()
-        // The music playing, while you're elsewhere in JDVR: a small card in the bottom corner.
-        if (com.mackandall.jdvr.player.MusicPlayer.active && !playerUp && !railOpen && !com.mackandall.jdvr.ui.MusicUi.nowPlayingOpen && !com.mackandall.jdvr.ui.MusicUi.menuOpen) {
+        // The music playing, while you're elsewhere in JDVR: a small card in the bottom corner
+        // (on Home, the Now playing tile has it instead).
+        val homeTile = screen == Screen.Home && com.mackandall.jdvr.ui.MusicUi.homeTileShown
+        if (com.mackandall.jdvr.player.MusicPlayer.active && !playerUp && !railOpen && !homeTile && !com.mackandall.jdvr.ui.MusicUi.nowPlayingOpen && !com.mackandall.jdvr.ui.MusicUi.menuOpen) {
             androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.BottomEnd) {
                 com.mackandall.jdvr.ui.MiniPlayer(androidx.compose.ui.Modifier.padding(end = 24.dp, bottom = 20.dp))
             }

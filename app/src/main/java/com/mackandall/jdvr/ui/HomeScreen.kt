@@ -273,6 +273,13 @@ fun HomeScreen(
     val showFresh = shown(prefs.freshKey(Jdvr.isNextPvr))
     // Following the web, its rows are chosen one by one (Settings › Home › Home rows).
     val showLibraries = webRows || shown("libraries")
+    // Music queued (Settings › Home › Now playing): its tile under the top row.
+    val showMusic = com.mackandall.jdvr.player.MusicPlayer.active && prefs.homeTile("music") != com.mackandall.jdvr.data.Prefs.OFF
+    androidx.compose.runtime.DisposableEffect(showMusic) {
+        MusicUi.homeTileShown = showMusic
+        onDispose { MusicUi.homeTileShown = false }
+    }
+    var musicFocused by remember { mutableStateOf(false) }
     val row1 = showLive || showWeather || showNow
     val row2 = showNext || showAttention || showTuners
     val tileRows = (if (row1) 1 else 0) + (if (row2) 1 else 0)
@@ -367,10 +374,16 @@ fun HomeScreen(
                         } else {
                             0.dp
                         }
+                    // The Now playing tile adds its own height: the tiles keep theirs and what's below moves down.
+                    val musicSpace by androidx.compose.animation.core.animateDpAsState(
+                        if (showMusic) NowPlayingTileHeight + 12.dp else 0.dp,
+                        if (settled) androidx.compose.animation.core.spring() else androidx.compose.animation.core.snap(),
+                        label = "musicSpace",
+                    )
                     Column(
                         Modifier
                             .fillMaxWidth()
-                            .height(pageHeight - peek)
+                            .height(pageHeight - peek + musicSpace)
                             .padding(start = 28.dp, top = 16.dp, end = 28.dp, bottom = if (peek > 0.dp) 8.dp else 20.dp),
                     ) {
                         // The clock and date (and the drive's free space); the weather has a tile of its own.
@@ -456,6 +469,29 @@ fun HomeScreen(
                                     )
                                 }
                             }
+                        }
+                        // The music playing: a slim tile across the screen; the rows below make room for it.
+                        // Gone (Stop, or the last track over) with focus in it: back to Home's first tile.
+                        LaunchedEffect(showMusic) { if (!showMusic && musicFocused) entry.tryFocus() }
+                        androidx.compose.animation.AnimatedVisibility(
+                            showMusic,
+                            enter = androidx.compose.animation.expandVertically() + androidx.compose.animation.fadeIn(),
+                            exit = androidx.compose.animation.shrinkVertically() + androidx.compose.animation.fadeOut(),
+                        ) {
+                            NowPlayingTile(
+                                Modifier
+                                    .padding(bottom = 12.dp)
+                                    .fillMaxWidth()
+                                    .height(NowPlayingTileHeight)
+                                    .onFocusChanged { musicFocused = it.hasFocus },
+                                homePanel(),
+                                homePanel2(),
+                                onOpenMusic = {
+                                    MusicUi.wantNowPlaying = true
+                                    onOpenScreen(com.mackandall.jdvr.Screen.Music)
+                                },
+                                onStopped = { entry.tryFocus() },
+                            )
                         }
                         val r2 = animatedWeight(if (row2) 1f else 0f, instant = !settled)
                         if (r2 > 0.01f) {

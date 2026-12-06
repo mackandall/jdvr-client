@@ -77,6 +77,12 @@ object MusicUi {
 
     // A track's menu is up (the mini player would sit on top of it).
     var menuOpen by mutableStateOf(false)
+
+    // Home's Now playing tile is showing (the corner card stays away on Home then).
+    var homeTileShown by mutableStateOf(false)
+
+    // Home tile's cover: Music opens on (or goes to) Now playing.
+    var wantNowPlaying by mutableStateOf(false)
 }
 
 /** A grid's loaded pages, kept while an album is open so Back returns to the same place. */
@@ -125,6 +131,15 @@ fun MusicScreen(entry: FocusRequester) {
     DisposableEffect(nowPlaying) {
         MusicUi.nowPlayingOpen = nowPlaying
         onDispose { MusicUi.nowPlayingOpen = false }
+    }
+    LaunchedEffect(MusicUi.wantNowPlaying) {
+        if (MusicUi.wantNowPlaying) {
+            album = null
+            artist = null
+            genre = null
+            nowPlaying = true
+            MusicUi.wantNowPlaying = false
+        }
     }
 
     when {
@@ -337,7 +352,7 @@ private fun CoverCard(
 }
 
 @Composable
-private fun Cover(
+internal fun Cover(
     id: UUID?,
     hasImage: Boolean,
     modifier: Modifier,
@@ -351,7 +366,7 @@ private fun Cover(
     }
 }
 
-private fun time(ms: Long?): String {
+internal fun trackTime(ms: Long?): String {
     if (ms == null || ms <= 0) return ""
     val s = ms / 1000
     return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
@@ -382,7 +397,7 @@ private fun AlbumPage(
             album.artist?.let { Text(it, color = Jc.Text, fontSize = 17.sp) }
             val total = list.sumOf { it.durationMs ?: 0L }
             Text(
-                listOfNotNull(album.year?.toString(), tracks?.let { "${it.size} tracks" }, time(total).takeIf { it.isNotEmpty() }).joinToString(" · "),
+                listOfNotNull(album.year?.toString(), tracks?.let { "${it.size} tracks" }, trackTime(total).takeIf { it.isNotEmpty() }).joinToString(" · "),
                 color = Jc.Muted,
                 fontSize = 15.sp,
             )
@@ -496,7 +511,7 @@ private fun TrackRow(
                 Text(track.name, color = if (on) Jc.Focus else Jc.Text, fontSize = 17.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (showArtist) Text(track.artist.orEmpty(), color = Jc.Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Text(time(track.durationMs), color = Jc.Muted, fontSize = 15.sp)
+            Text(trackTime(track.durationMs), color = Jc.Muted, fontSize = 15.sp)
         }
     }
 }
@@ -590,9 +605,9 @@ private fun NowPlaying(onOpenAlbum: (Album) -> Unit) {
                 Box(Modifier.fillMaxHeight().fillMaxWidth(f).background(Jc.Text, RoundedCornerShape(3.dp)))
             }
             Row {
-                Text(time(MusicPlayer.positionMs).ifEmpty { "0:00" }, color = Jc.Muted, fontSize = 14.sp)
+                Text(trackTime(MusicPlayer.positionMs).ifEmpty { "0:00" }, color = Jc.Muted, fontSize = 14.sp)
                 Box(Modifier.weight(1f))
-                Text(if (MusicPlayer.buffering) "Loading…" else time(MusicPlayer.durationMs), color = Jc.Muted, fontSize = 14.sp)
+                Text(if (MusicPlayer.buffering) "Loading…" else trackTime(MusicPlayer.durationMs), color = Jc.Muted, fontSize = 14.sp)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Button("Previous") { MusicPlayer.previous() }

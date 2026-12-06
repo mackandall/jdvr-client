@@ -283,7 +283,18 @@ fun Rail(
                                     iconSet = iconSet,
                                     iconScale = iconScale(i),
                                     trailing =
-                                        if (e.count > 0) {
+                                        if (e.key == "music" && com.mackandall.jdvr.player.MusicPlayer.active) {
+                                            {
+                                                // Music queued: playing or paused, a press away.
+                                                Text(
+                                                    if (com.mackandall.jdvr.player.MusicPlayer.playing) "▶ Playing" else "❚❚ Paused",
+                                                    color = if (com.mackandall.jdvr.player.MusicPlayer.playing) Jc.Focus else Jc.Muted,
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    modifier = Modifier.padding(end = 8.dp),
+                                                )
+                                            }
+                                        } else if (e.count > 0) {
                                             {
                                                 Box(
                                                     Modifier.padding(end = 6.dp).height(22.dp).widthIn(min = 22.dp).background(Jc.Amber, RoundedCornerShape(11.dp)).padding(horizontal = 6.dp),

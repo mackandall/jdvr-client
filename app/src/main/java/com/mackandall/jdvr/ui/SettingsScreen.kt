@@ -258,6 +258,23 @@ fun SettingsScreen(
                     }
                 }
             }
+            // Music: only with a music library on the server.
+            if (com.mackandall.jdvr.data.Music.available) {
+                Options(
+                    label = "Now playing (music)",
+                    help = "A tile under the top row while music is queued: the cover (OK: the Music player), Previous, Play/Pause, Next, Stop, and a bar to move through the song (OK, then ◄ ►). It goes when you press Stop or the last track ends.",
+                    options = listOf(Opt(Prefs.AUTO, "Auto"), Opt(Prefs.OFF, "Off")),
+                    selected = if (prefs.homeTile("music") == Prefs.OFF) Prefs.OFF else Prefs.AUTO,
+                ) { prefs.changeHomeTile("music", it) }
+                if (prefs.homeTile("music") != Prefs.OFF) {
+                    Options(
+                        label = "   Equalizer",
+                        help = "The Now playing tile's LED bars: moving while the music plays, or still. Still uses less of the TV's processor.",
+                        options = listOf(Opt(true, "Moving"), Opt(false, "Still")),
+                        selected = prefs.musicEqualizer,
+                    ) { prefs.changeMusicEqualizer(it) }
+                }
+            }
             SubSection("Weather and calendar")
             Options(
                 label = "Weather",

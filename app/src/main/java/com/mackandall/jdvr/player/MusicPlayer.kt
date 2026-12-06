@@ -118,6 +118,10 @@ object MusicPlayer {
                 if (state == Player.STATE_ENDED) {
                     report(null)
                     playing = false
+                    // The last track is over: the queue goes, and with it Home's Now playing tile,
+                    // the corner card and the menu's marker.
+                    main.post { if (exo?.playbackState == Player.STATE_ENDED) clear() }
+                    return
                 }
                 update()
             }
@@ -264,6 +268,13 @@ object MusicPlayer {
         update()
     }
 
+    /** To [ms] into the track playing (Home's scrub bar). */
+    fun seekTo(ms: Long) {
+        val p = exo ?: return
+        p.seekTo(ms.coerceIn(0L, (p.duration.takeIf { it != C.TIME_UNSET } ?: Long.MAX_VALUE)))
+        update()
+    }
+
     fun jumpTo(i: Int) {
         val p = exo ?: return
         if (i !in queue.indices) return
@@ -286,7 +297,7 @@ object MusicPlayer {
         exo?.takeIf { it.isPlaying }?.pause()
     }
 
-    /** Stops and forgets the queue (signing out, switching server). */
+    /** Stops and forgets the queue (Stop on Home's tile, the last track ending, signing out, switching server). */
     fun clear() {
         report(null)
         exo?.run {
