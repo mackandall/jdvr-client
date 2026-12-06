@@ -576,6 +576,15 @@ class Prefs(
         p.edit().putBoolean("weekShortDays", v).apply()
     }
 
+    /** Home's list tiles (Recording now/next, Needs attention) are one stop each, opened with OK (off: ▼ goes through every line). */
+    var homeListsWithOk by mutableStateOf(p.getBoolean("homeListsWithOk", true))
+        private set
+
+    fun changeHomeListsWithOk(v: Boolean) {
+        homeListsWithOk = v
+        p.edit().putBoolean("homeListsWithOk", v).apply()
+    }
+
     /** Home's weather tile also lists today's next calendar events (the weather alone: off). */
     var weatherTileEvents by mutableStateOf(p.getBoolean("weatherTileEvents", true))
         private set

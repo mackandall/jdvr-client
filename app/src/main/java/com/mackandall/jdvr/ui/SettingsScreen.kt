@@ -214,6 +214,12 @@ fun SettingsScreen(
                     modifier = Modifier.focusRequester(rowsButton),
                 ) { rowsPage = true }
             }
+            Options(
+                label = "Lists on Home",
+                help = "Recording now, Recording next and Needs attention. Open with OK: each tile is one stop on the way down Home, outlined like the weather tile; OK goes into its list, Back (or moving off it) comes out. Move through lines: ▼ goes through every line of each list.",
+                options = listOf(Opt(true, "Open with OK"), Opt(false, "Move through lines")),
+                selected = prefs.homeListsWithOk,
+            ) { prefs.changeHomeListsWithOk(it) }
             listOf(
                 Triple("live", "Back to live", false),
                 Triple("weather", "Weather tile", false),

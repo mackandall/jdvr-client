@@ -452,6 +452,7 @@ fun HomeScreen(
                                         leftmost = !showLive && !showWeather,
                                         // The Tuners tile's count, when that tile is off.
                                         note = if (showTuners) null else tuners?.takeIf { it.capacity > 0 }?.let { "${it.busy.size} of ${it.capacity} tuners" },
+                                        openWithOk = prefs.homeListsWithOk,
                                     )
                                 }
                             }
@@ -461,11 +462,11 @@ fun HomeScreen(
                             Row(Modifier.weight(r2).fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 val wx = animatedWeight(if (showNext) 3f else 0f, instant = !settled)
                                 if (wx > 0.01f) {
-                                    ListTile("RECORDING NEXT", nextLines, if (loaded) "Nothing more scheduled." else "Loading…", Modifier.weight(wx).fillMaxHeight(), homePanel(), homePanel2(), entryFor("next"), leftmost = true)
+                                    ListTile("RECORDING NEXT", nextLines, if (loaded) "Nothing more scheduled." else "Loading…", Modifier.weight(wx).fillMaxHeight(), homePanel(), homePanel2(), entryFor("next"), leftmost = true, openWithOk = prefs.homeListsWithOk)
                                 }
                                 val wa = animatedWeight(if (showAttention) 2f else 0f, instant = !settled)
                                 if (wa > 0.01f) {
-                                    ListTile("NEEDS ATTENTION", attentionLines, if (loaded) "All recordings are fine." else "Loading…", Modifier.weight(wa).fillMaxHeight(), homePanel(), homePanel2(), entryFor("attention"), leftmost = !showNext)
+                                    ListTile("NEEDS ATTENTION", attentionLines, if (loaded) "All recordings are fine." else "Loading…", Modifier.weight(wa).fillMaxHeight(), homePanel(), homePanel2(), entryFor("attention"), leftmost = !showNext, openWithOk = prefs.homeListsWithOk)
                                 }
                                 val wt = animatedWeight(if (showTuners) 2f else 0f, instant = !settled)
                                 if (wt > 0.01f) {

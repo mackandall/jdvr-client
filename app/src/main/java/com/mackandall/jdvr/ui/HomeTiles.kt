@@ -28,6 +28,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -36,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -431,6 +434,9 @@ private val LineGap = 4.dp
 /**
  * A tile holding a list: as many lines as fit, the rest a ▲▼ away (the lines are focusable, so the
  * list scrolls to the focused one). The label says where the window is ("1–3 of 5").
+ *
+ * [openWithOk] (Settings › Home › Lists on Home): the tile is one stop on the way down Home, outlined
+ * like the weather tile; OK opens it (focus to its lines), Back or moving off its lines closes it.
  */
 @Composable
 fun ListTile(
@@ -446,8 +452,16 @@ fun ListTile(
     leftmost: Boolean = false,
     // Beside the label ("2 of 4 tuners in use").
     note: String? = null,
+    openWithOk: Boolean = false,
 ) {
     val scroll = rememberScrollState()
+    val grouped = openWithOk && lines.isNotEmpty()
+    // Grouped: whether its lines can take focus (OK on the tile), and the tile's own focus.
+    var open by remember { mutableStateOf(false) }
+    val tile = remember { androidx.compose.ui.focus.FocusRequester() }
+    // Just opened: the line to put focus on (once; scrolling mustn't pull focus back to it).
+    var openAt by remember { mutableStateOf<Int?>(null) }
+    if (!grouped && open) open = false
     var viewport by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
     val stride = with(density) { (LineHeight + LineGap).toPx() }
@@ -459,21 +473,64 @@ fun ListTile(
     val counter =
         when {
             lines.isEmpty() -> null
+            // Closed, with more than shows: how many, and that OK opens it.
+            grouped && !open && lines.size > fits -> "${lines.size} · OK"
             // With a note (the tuners in use), the plain count would only crowd the heading.
             scroll.maxValue == 0 || lines.size <= fits -> if (note != null) null else "${lines.size}"
             else -> "${first + 1}–${(first + fits).coerceAtMost(lines.size)} of ${lines.size} · ▲▼"
         }
-    HomeTileFrame(modifier, background) {
+    // Closed again: back to the top of its list, as it first showed.
+    LaunchedEffect(open) { if (grouped && !open && scroll.value > 0) scroll.animateScrollTo(0) }
+    // Open: Back closes it, focus back on the tile.
+    androidx.activity.compose.BackHandler(enabled = grouped && open) {
+        open = false
+        tile.tryFocus()
+    }
+    val content: @Composable ColumnScope.() -> Unit = {
         TileLabel(label + (note?.let { "  ·  $it" } ?: ""), counter)
         if (lines.isEmpty()) {
             Text(empty, color = Jc.Muted, fontSize = 14.sp)
         } else {
             // The room there is, measured; the list itself only as tall as its whole lines.
             Box(Modifier.weight(1f).fillMaxWidth().onSizeChanged { viewport = it.height }) {
-                ScrollingLines(lines, scroll, Modifier.fillMaxWidth().height(window), line, firstModifier, leftmost)
+                ScrollingLines(
+                    lines,
+                    scroll,
+                    stride,
+                    Modifier.fillMaxWidth().height(window),
+                    line,
+                    if (grouped) Modifier else firstModifier,
+                    leftmost,
+                    focusable = !grouped || open,
+                    // Opening: focus to the top line showing.
+                    focusLine = if (grouped && open) openAt else null,
+                    onFocusedLine = { openAt = null },
+                )
             }
         }
     }
+    if (!grouped) {
+        HomeTileFrame(modifier, background, content)
+        return
+    }
+    Surface(
+        onClick = {
+            openAt = first
+            open = true
+        },
+        modifier =
+            modifier
+                .then(firstModifier)
+                .focusRequester(tile)
+                .onFocusChanged {
+                    // Focus on the tile itself, or gone from the tile and its lines: closed.
+                    if (it.isFocused || !it.hasFocus) open = false
+                }.focusProperties { if (leftmost) left = androidx.compose.ui.focus.FocusRequester.Cancel },
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(14.dp)),
+        colors = ClickableSurfaceDefaults.colors(containerColor = background, focusedContainerColor = background, contentColor = Jc.Text, focusedContentColor = Jc.Text),
+        border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(2.dp, Jc.Focus))),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+    ) { HomeTileFrame(Modifier, Color.Transparent, content) }
 }
 
 // A tile's list keeps its scrolling to itself: what its last line couldn't scroll went on to Home's page,
@@ -487,37 +544,87 @@ private val KeepsScroll =
         ) = available
     }
 
+/**
+ * A tile list's scrolling: only as far as brings the focused line into view, then on to a whole
+ * line, so the window always shows whole lines (TV's own rule kept the focused one mid-list, with
+ * half a line above and below).
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+private fun wholeLines(
+    scroll: ScrollState,
+    stride: Float,
+) = object : androidx.compose.foundation.gestures.BringIntoViewSpec {
+    override fun calculateScrollDistance(
+        offset: Float,
+        size: Float,
+        containerSize: Float,
+    ): Float {
+        val trailing = offset + size
+        val least =
+            when {
+                offset >= 0 && trailing <= containerSize -> return 0f
+                offset < 0 -> offset
+                else -> trailing - containerSize
+            }
+        if (stride <= 0f) return least
+        val target = scroll.value + least
+        val snapped = (kotlin.math.round(target / stride) * stride).coerceIn(0f, scroll.maxValue.toFloat())
+        return snapped - scroll.value
+    }
+}
+
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun ScrollingLines(
     lines: List<TileLine>,
     scroll: ScrollState,
+    stride: Float,
     modifier: Modifier,
     line: Color,
     firstModifier: Modifier,
     leftmost: Boolean,
+    // A closed tile's lines take no focus (the tile does).
+    focusable: Boolean = true,
+    // Which line to focus now (the tile just opened), then [onFocusedLine].
+    focusLine: Int? = null,
+    onFocusedLine: () -> Unit = {},
 ) {
-    Column(modifier.nestedScroll(KeepsScroll).verticalScroll(scroll).padding(vertical = 2.dp), verticalArrangement = Arrangement.spacedBy(LineGap)) {
-        lines.forEachIndexed { i, l ->
-            androidx.compose.runtime.key(l.key) {
-                Surface(
-                    onClick = l.onClick,
-                    modifier =
-                        (if (i == 0) firstModifier else Modifier)
-                            .then(if (leftmost) Modifier.focusProperties { left = androidx.compose.ui.focus.FocusRequester.Cancel } else Modifier)
-                            .fillMaxWidth()
-                            .height(LineHeight),
-                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(9.dp)),
-                    colors = ClickableSurfaceDefaults.colors(containerColor = line, focusedContainerColor = Jc.FocusFill, contentColor = Jc.Text, focusedContentColor = Jc.Text),
-                    border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(2.dp, Jc.Focus))),
-                    scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
-                ) {
-                    Row(Modifier.fillMaxSize().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                        l.dot?.let { Box(Modifier.size(8.dp).background(it, RoundedCornerShape(50))) }
-                        Column(Modifier.weight(1f)) {
-                            Text(l.title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            l.detail?.let { Text(it, color = Jc.Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+    val spec = remember(scroll, stride) { wholeLines(scroll, stride) }
+    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides spec) {
+        Column(modifier.nestedScroll(KeepsScroll).verticalScroll(scroll).padding(vertical = 2.dp), verticalArrangement = Arrangement.spacedBy(LineGap)) {
+            lines.forEachIndexed { i, l ->
+                androidx.compose.runtime.key(l.key) {
+                    val me = remember { androidx.compose.ui.focus.FocusRequester() }
+                    if (focusLine != null && focusable && i == focusLine.coerceAtMost(lines.lastIndex)) {
+                        LaunchedEffect(Unit) {
+                            me.tryFocus()
+                            onFocusedLine()
                         }
-                        l.side?.let { Text(it, color = Jc.Muted, fontSize = 12.sp, maxLines = 1) }
+                    }
+                    Surface(
+                        onClick = l.onClick,
+                        modifier =
+                            (if (i == 0) firstModifier else Modifier)
+                                .focusRequester(me)
+                                .focusProperties {
+                                    canFocus = focusable
+                                    if (leftmost) left = androidx.compose.ui.focus.FocusRequester.Cancel
+                                }
+                                .fillMaxWidth()
+                                .height(LineHeight),
+                        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(9.dp)),
+                        colors = ClickableSurfaceDefaults.colors(containerColor = line, focusedContainerColor = Jc.FocusFill, contentColor = Jc.Text, focusedContentColor = Jc.Text),
+                        border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(2.dp, Jc.Focus))),
+                        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+                    ) {
+                        Row(Modifier.fillMaxSize().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                            l.dot?.let { Box(Modifier.size(8.dp).background(it, RoundedCornerShape(50))) }
+                            Column(Modifier.weight(1f)) {
+                                Text(l.title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                l.detail?.let { Text(it, color = Jc.Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                            }
+                            l.side?.let { Text(it, color = Jc.Muted, fontSize = 12.sp, maxLines = 1) }
+                        }
                     }
                 }
             }
