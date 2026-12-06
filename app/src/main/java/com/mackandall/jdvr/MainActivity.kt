@@ -311,6 +311,8 @@ fun AppRoot(
     LaunchedEffect(playingRecording == null) { if (playingRecording == null) played++ }
     // Where focus goes on the current screen when the rail closes (each screen attaches it).
     val entry = remember(screen, libraryId) { FocusRequester() }
+    // Back into the screen: where the user was on Your week when it's open over Home, else the screen's entry.
+    fun focusScreen(): Boolean = com.mackandall.jdvr.ui.YourWeekOpen.refocus?.invoke() ?: entry.tryFocus()
     var screenHasFocus by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
 
@@ -339,7 +341,7 @@ fun AppRoot(
         leftPlayer = false
         repeat(150) { attempt ->
             if (screenHasFocus && !(fromPlayer && attempt == 0)) return@LaunchedEffect
-            entry.tryFocus()
+            focusScreen()
             delay(100)
         }
     }
@@ -404,7 +406,7 @@ fun AppRoot(
                 }
                 // ► from the brought-out strip: back to where the user was, and the strip goes away.
                 if (stripOut && stripHasFocus && e.type == KeyEventType.KeyDown && e.key == Key.DirectionRight) {
-                    val returned = entry.tryFocus() && screenHasFocus
+                    val returned = focusScreen() && screenHasFocus
                     if (!returned) focusManager.moveFocus(FocusDirection.Right)
                     stripOut = false
                     stripHasFocus = false
@@ -415,7 +417,7 @@ fun AppRoot(
                 // screen's entry): a plain move right lands on whatever is level with the menu item,
                 // in the guide channels away from the one left.
                 if (railOpen && !railKeepsRight && e.type == KeyEventType.KeyDown && e.key == Key.DirectionRight) {
-                    val returned = !screenHasFocus && entry.tryFocus() && screenHasFocus
+                    val returned = !screenHasFocus && focusScreen() && screenHasFocus
                     if (!returned) focusManager.moveFocus(FocusDirection.Right)
                     railOpen = false
                     true
@@ -490,7 +492,7 @@ fun AppRoot(
         }
         // Back from the brought-out strip: put it away, focus back where the user was.
         BackHandler(enabled = stripOut) {
-            entry.tryFocus()
+            focusScreen()
             stripOut = false
             stripHasFocus = false
         }
@@ -515,7 +517,10 @@ fun AppRoot(
                     com.mackandall.jdvr.ui.OpenProblems.count.takeIf {
                         com.mackandall.jdvr.ui.OpenProblems.mode != com.mackandall.jdvr.data.Prefs.PROBLEMS_SILENT
                     } ?: 0,
-                onSelect = { startAt(Place(it)) },
+                onSelect = {
+                    com.mackandall.jdvr.ui.YourWeekOpen.close?.invoke()
+                    startAt(Place(it))
+                },
                 onSelectLibrary = { startAt(Place(Screen.Library, libraryId = it)) },
                 onOpenLibraries = {
                     railFocusKey = "libraries"
@@ -693,10 +698,12 @@ fun AppRoot(
             val activity = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity
             BackHandler {
                 railOpen = false
-                if (screen != Screen.Home) {
-                    startAt(Place(Screen.Home))
-                } else {
-                    activity?.finish()
+                val week = com.mackandall.jdvr.ui.YourWeekOpen.close
+                when {
+                    screen != Screen.Home -> startAt(Place(Screen.Home))
+                    // Your week is open over Home: back to Home, not out of the app.
+                    week != null -> week()
+                    else -> activity?.finish()
                 }
             }
             Rail(
@@ -707,6 +714,7 @@ fun AppRoot(
                 openLibraries = railLibraries,
                 selected = screen,
                 onSelect = {
+                    com.mackandall.jdvr.ui.YourWeekOpen.close?.invoke()
                     startAt(Place(it))
                     railOpen = false
                 },

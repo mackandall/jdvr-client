@@ -140,6 +140,17 @@ internal fun tickingNow(): LocalDateTime {
 
 private fun local(iso: String): LocalDateTime? = runCatching { LocalDateTime.ofInstant(Instant.parse(iso), ZoneId.systemDefault()) }.getOrNull()
 
+/**
+ * Your week while it's open over Home, for the menu: ► or Back from the menu (or the icon strip)
+ * puts focus back where it was on the week, not on Home's tiles behind it, and Back with the menu
+ * open (or Home picked in it) closes the week instead of leaving the app.
+ */
+object YourWeekOpen {
+    var close: (() -> Unit)? = null
+    var refocus: (() -> Boolean)? = null
+}
+
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 fun YourWeek(
     onClose: () -> Unit,
@@ -147,6 +158,16 @@ fun YourWeek(
     onPlayRecording: (PlayRecording) -> Unit,
 ) {
     val prefs = Jdvr.prefs
+    val page = remember { FocusRequester() }
+    val closeNow by androidx.compose.runtime.rememberUpdatedState(onClose)
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        YourWeekOpen.close = { closeNow() }
+        YourWeekOpen.refocus = { page.restoreFocusedChild() || page.tryFocus() }
+        onDispose {
+            YourWeekOpen.close = null
+            YourWeekOpen.refocus = null
+        }
+    }
     var week by remember { mutableStateOf<WeatherWeek?>(null) }
     var weatherFailed by remember { mutableStateOf(false) }
     var schedule by remember { mutableStateOf<List<Upcoming>?>(null) }
@@ -256,9 +277,14 @@ fun YourWeek(
         Modifier
             .fillMaxSize()
             .background(Jc.Ink)
-            // Focus stays on this page (◄ from the first day would otherwise open the menu or reach Home's tiles behind).
-            .focusProperties { onExit = { cancelFocusChange() } }
-            .focusGroup(),
+            // Moving off this page (◄ from the first day) would reach Home's tiles behind it: it stays,
+            // and ◄ opens the menu instead. The menu (or the strip) asking for focus may take it.
+            .focusRequester(page)
+            .focusProperties {
+                onExit = {
+                    if (requestedFocusDirection == androidx.compose.ui.focus.FocusDirection.Enter) page.saveFocusedChild() else cancelFocusChange()
+                }
+            }.focusGroup(),
     ) {
         val day = openDay
         // The sky behind: now's on the week (as on Home), that day's on a day opened in full.
