@@ -60,6 +60,10 @@ object MusicPlayer {
         private set
     var buffering by mutableStateOf(false)
         private set
+
+    /** Stopped with Stop: back at the start of the track, the queue kept (Play starts it again). */
+    var stopped by mutableStateOf(false)
+        private set
     var positionMs by mutableLongStateOf(0L)
         private set
     var durationMs by mutableLongStateOf(0L)
@@ -109,6 +113,9 @@ object MusicPlayer {
                 playing = isPlaying
                 if (isPlaying) {
                     failures = 0
+                    stopped = false
+                    // Started again after Stop: Jellyfin hears of it as a new play.
+                    report(current)
                     tick()
                 }
             }
@@ -297,7 +304,33 @@ object MusicPlayer {
         exo?.takeIf { it.isPlaying }?.pause()
     }
 
-    /** Stops and forgets the queue (Stop on Home's tile, the last track ending, signing out, switching server). */
+    /**
+     * Stop: the music stops and goes back to the start of the track, and the queue stays (Home's
+     * tile with it). Play starts it again; [clear] is what closes the music.
+     */
+    fun stop() {
+        val p = exo ?: return
+        report(null)
+        p.pause()
+        p.seekTo(0L)
+        stopped = true
+        update()
+    }
+
+    /** Moves queued track [i] to right after the one playing (Home's queue: Play next). */
+    fun moveNext(i: Int) {
+        val p = exo ?: return
+        if (i !in queue.indices || i == index) return
+        val to = if (i > index) index + 1 else index
+        if (to == i) return
+        val list = queue.toMutableList()
+        list.add(to, list.removeAt(i))
+        queue = list
+        p.moveMediaItem(i, to)
+        index = p.currentMediaItemIndex
+    }
+
+    /** Stops and forgets the queue (Exit on Home's tile, the last track ending, signing out, switching server). */
     fun clear() {
         report(null)
         exo?.run {
@@ -307,6 +340,7 @@ object MusicPlayer {
         queue = emptyList()
         index = -1
         playing = false
+        stopped = false
         positionMs = 0
         durationMs = 0
         problem = null

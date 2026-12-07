@@ -14,8 +14,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -27,18 +32,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -51,20 +61,25 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import com.mackandall.jdvr.data.Jdvr
 import com.mackandall.jdvr.player.MusicPlayer
-import kotlinx.coroutines.delay
 import kotlin.math.ceil
 import kotlin.math.exp
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlinx.coroutines.delay
 
-/** Home's Now playing tile is this tall (it sits between the top row and the second). */
+/** Home's Now playing tile is this tall (it sits between the top row and the second)... */
 val NowPlayingTileHeight: Dp = 84.dp
+
+/** ...and this much taller with its queue open (List): four lines, so it stays on screen under Home's top row. */
+val NowPlayingQueueHeight: Dp = 180.dp
 
 /**
  * Home's Now playing tile, while music is queued: the cover (OK: the Music player's Now playing),
- * the track, Previous · Play/Pause · Next · Stop, and at the right end an LED equalizer over the
- * song's bar. The bar is a stop of its own: OK starts moving through the song (◄ ► 10 s, held
- * 30 s), OK again plays from there, Back leaves it where it was.
+ * the track, Previous · Play/Pause · Next · Stop, an LED equalizer over the song's bar, then List
+ * and Exit. The bar is a stop of its own: OK starts moving through the song (◄ ► 10 s, held 30 s),
+ * OK again plays from there, Back leaves it where it was. Stop only stops (the queue stays); Exit
+ * clears the queue and the tile goes. List opens the queue under the tile, to pick tracks from; it
+ * closes with List again, Back, or by itself after a while with no key pressed.
  */
 @Composable
 fun NowPlayingTile(
@@ -72,130 +87,316 @@ fun NowPlayingTile(
     background: Color,
     cell: Color,
     onOpenMusic: () -> Unit,
-    // Stop pressed (focus is about to lose its place: the tile goes).
-    onStopped: () -> Unit,
+    // Exit pressed (focus is about to lose its place: the tile goes).
+    onExited: () -> Unit,
 ) {
     val t = MusicPlayer.current ?: return
     var scrubbing by remember { mutableStateOf(false) }
     var target by remember { mutableLongStateOf(0L) }
     var barFocused by remember { mutableStateOf(false) }
+    var focusedButton by remember { mutableStateOf<String?>(null) }
     // Another track: whatever spot was being picked belonged to the last one.
     LaunchedEffect(MusicPlayer.index) { scrubbing = false }
     BackHandler(enabled = scrubbing) { scrubbing = false }
 
-    Row(
-        modifier.background(background, RoundedCornerShape(14.dp)).padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    val open = MusicUi.homeQueueOpen
+    val listReq = remember { FocusRequester() }
+    val currentReq = remember { FocusRequester() }
+    var queueFocused by remember { mutableStateOf(false) }
+    var refocusList by remember { mutableIntStateOf(0) }
+    var lastKey by remember { mutableLongStateOf(0L) }
+    DisposableEffect(Unit) { onDispose { MusicUi.homeQueueOpen = false } }
+
+    fun closeQueue() {
+        if (queueFocused) refocusList++
+        MusicUi.homeQueueOpen = false
+    }
+    LaunchedEffect(refocusList) { if (refocusList > 0) listReq.tryFocus() }
+    // Left open with no key pressed in the tile for a while: back to the slim tile.
+    val closeAfter = Jdvr.prefs.musicQueueClose
+    LaunchedEffect(open, lastKey, closeAfter) {
+        if (!open || closeAfter <= 0) return@LaunchedEffect
+        delay(closeAfter * 1000L)
+        closeQueue()
+    }
+    BackHandler(enabled = open && !scrubbing) { closeQueue() }
+
+    Column(
+        modifier
+            .background(background, RoundedCornerShape(14.dp))
+            .onPreviewKeyEvent {
+                if (it.type == KeyEventType.KeyDown) lastKey = android.os.SystemClock.uptimeMillis()
+                false
+            },
     ) {
-        Surface(
-            onClick = onOpenMusic,
-            modifier = Modifier.size(64.dp).focusProperties { left = FocusRequester.Cancel },
-            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
-            colors = ClickableSurfaceDefaults.colors(containerColor = cell, focusedContainerColor = cell),
-            border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(3.dp, Jc.Focus))),
-            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.06f),
-        ) { Cover(t.coverId, t.coverId != null, Modifier.fillMaxSize(), 200) }
-
-        Column(Modifier.width(186.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            val state =
-                when {
-                    MusicPlayer.buffering -> "LOADING"
-                    MusicPlayer.playing -> "NOW PLAYING"
-                    else -> "PAUSED"
-                }
-            Text(
-                "$state · ${MusicPlayer.index + 1} of ${MusicPlayer.queue.size}",
-                color = Jc.Muted,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 0.4.sp,
-                maxLines = 1,
-            )
-            Text(t.name, color = Jc.Title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                listOfNotNull(t.artist, t.album).joinToString(" · "),
-                color = Jc.Text,
-                fontSize = 13.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-
-        Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
-            TileIconButton(TileIcon.Previous, "Previous", cell) { MusicPlayer.previous() }
-            TileIconButton(if (MusicPlayer.playing) TileIcon.Pause else TileIcon.Play, if (MusicPlayer.playing) "Pause" else "Play", cell, wide = true) {
-                MusicPlayer.toggle()
-            }
-            TileIconButton(TileIcon.Next, "Next", cell) { MusicPlayer.next() }
-            TileIconButton(TileIcon.Stop, "Stop", cell) {
-                onStopped()
-                MusicPlayer.clear()
-            }
-        }
-
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            LedEqualizer(
-                Modifier.fillMaxWidth().height(32.dp),
-                moving = MusicPlayer.playing && Jdvr.prefs.musicEqualizer,
-                unlit = cell,
-            )
-            val duration = MusicPlayer.durationMs
+        Row(
+            Modifier.fillMaxWidth().height(NowPlayingTileHeight).padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             Surface(
-                onClick = {
-                    if (duration <= 0) return@Surface
-                    if (scrubbing) {
-                        MusicPlayer.seekTo(target)
-                        scrubbing = false
-                    } else {
-                        target = MusicPlayer.positionMs
-                        scrubbing = true
+                onClick = onOpenMusic,
+                modifier = Modifier.size(64.dp).focusProperties { left = FocusRequester.Cancel },
+                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
+                colors = ClickableSurfaceDefaults.colors(containerColor = cell, focusedContainerColor = cell),
+                border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(3.dp, Jc.Focus))),
+                scale = ClickableSurfaceDefaults.scale(focusedScale = 1.06f),
+            ) { Cover(t.coverId, t.coverId != null, Modifier.fillMaxSize(), 200) }
+
+            Column(Modifier.width(186.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                val state =
+                    when {
+                        MusicPlayer.buffering -> "LOADING"
+                        MusicPlayer.playing -> "NOW PLAYING"
+                        MusicPlayer.stopped -> "STOPPED"
+                        else -> "PAUSED"
                     }
-                },
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .height(24.dp)
-                        .onFocusChanged {
-                            barFocused = it.isFocused
-                            if (!it.isFocused) scrubbing = false
-                        }.focusProperties { right = FocusRequester.Cancel }
-                        // Picking a spot: ◄ ► move it and ▲ ▼ stay put (OK or Back finish).
-                        .onPreviewKeyEvent { e ->
-                            if (!scrubbing) return@onPreviewKeyEvent false
-                            when (e.key) {
-                                Key.DirectionLeft, Key.DirectionRight -> {
-                                    if (e.type == KeyEventType.KeyDown) {
-                                        val step = if (e.nativeKeyEvent.repeatCount >= 6) 30_000L else 10_000L
-                                        val by = if (e.key == Key.DirectionLeft) -step else step
-                                        target = (target + by).coerceIn(0L, duration)
-                                    }
-                                    true
-                                }
-                                Key.DirectionUp, Key.DirectionDown -> true
-                                else -> false
+                Text(
+                    "$state · ${MusicPlayer.index + 1} of ${MusicPlayer.queue.size}",
+                    color = if (MusicPlayer.stopped) Jc.Amber else Jc.Muted,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.4.sp,
+                    maxLines = 1,
+                )
+                Text(t.name, color = Jc.Title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    listOfNotNull(t.artist, t.album).joinToString(" · "),
+                    color = Jc.Text,
+                    fontSize = 13.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+                TileIconButton(TileIcon.Previous, "Previous", cell) { MusicPlayer.previous() }
+                TileIconButton(if (MusicPlayer.playing) TileIcon.Pause else TileIcon.Play, if (MusicPlayer.playing) "Pause" else "Play", cell, wide = true) {
+                    MusicPlayer.toggle()
+                }
+                TileIconButton(TileIcon.Next, "Next", cell) { MusicPlayer.next() }
+                TileIconButton(
+                    TileIcon.Stop,
+                    "Stop",
+                    cell,
+                    modifier = Modifier.onFocusChanged { if (it.isFocused) focusedButton = "stop" else if (focusedButton == "stop") focusedButton = null },
+                ) { MusicPlayer.stop() }
+            }
+
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                LedEqualizer(
+                    Modifier.fillMaxWidth().height(32.dp),
+                    moving = MusicPlayer.playing && Jdvr.prefs.musicEqualizer,
+                    unlit = cell,
+                )
+                val duration = MusicPlayer.durationMs
+                Surface(
+                    onClick = {
+                        if (duration <= 0) return@Surface
+                        if (scrubbing) {
+                            MusicPlayer.seekTo(target)
+                            scrubbing = false
+                        } else {
+                            target = MusicPlayer.positionMs
+                            scrubbing = true
+                        }
+                    },
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .height(24.dp)
+                            .onFocusChanged {
+                                barFocused = it.isFocused
+                                if (!it.isFocused) scrubbing = false
                             }
-                        },
-                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
-                colors = ClickableSurfaceDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = cell),
-                border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(2.dp, Jc.Focus))),
-                scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
-            ) {
-                SongBar(MusicPlayer.positionMs, duration, if (scrubbing) target else null, barFocused)
-            }
-            val hint =
-                when {
-                    // Paused, OK only moves the spot (Play starts it).
-                    scrubbing -> "◄ ► 10 s · OK: ${if (MusicPlayer.playing) "play from" else "go to"} ${trackTime(target).ifEmpty { "0:00" }} · Back: leave it"
-                    barFocused -> "OK: move through the song"
-                    else -> null
+                            // Picking a spot: ◄ ► move it and ▲ ▼ stay put (OK or Back finish).
+                            .onPreviewKeyEvent { e ->
+                                if (!scrubbing) return@onPreviewKeyEvent false
+                                when (e.key) {
+                                    Key.DirectionLeft, Key.DirectionRight -> {
+                                        if (e.type == KeyEventType.KeyDown) {
+                                            val step = if (e.nativeKeyEvent.repeatCount >= 6) 30_000L else 10_000L
+                                            val by = if (e.key == Key.DirectionLeft) -step else step
+                                            target = (target + by).coerceIn(0L, duration)
+                                        }
+                                        true
+                                    }
+                                    Key.DirectionUp, Key.DirectionDown -> true
+                                    else -> false
+                                }
+                            },
+                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
+                    colors = ClickableSurfaceDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = cell),
+                    border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(2.dp, Jc.Focus))),
+                    scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+                ) {
+                    SongBar(MusicPlayer.positionMs, duration, if (scrubbing) target else null, barFocused)
                 }
-            Box(Modifier.height(14.dp)) {
-                when {
-                    hint != null -> Text(hint, color = Jc.Focus, fontSize = 11.sp, maxLines = 1)
-                    MusicPlayer.problem != null -> Text(MusicPlayer.problem.orEmpty(), color = Jc.Amber, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val hint =
+                    when {
+                        // Paused, OK only moves the spot (Play starts it).
+                        scrubbing -> "◄ ► 10 s · OK: ${if (MusicPlayer.playing) "play from" else "go to"} ${trackTime(target).ifEmpty { "0:00" }} · Back: leave it"
+                        barFocused -> "OK: move through the song"
+                        focusedButton == "stop" -> "Stop: the queue stays · ✕ closes the music"
+                        focusedButton == "list" -> if (open) "List: close the queue" else "List: the queue, to pick a track"
+                        focusedButton == "exit" -> "Exit: stop the music and close it"
+                        else -> null
+                    }
+                Box(Modifier.height(14.dp)) {
+                    when {
+                        hint != null -> Text(hint, color = Jc.Focus, fontSize = 11.sp, maxLines = 1)
+                        MusicPlayer.problem != null -> Text(MusicPlayer.problem.orEmpty(), color = Jc.Amber, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+                TileIconButton(
+                    TileIcon.List,
+                    if (open) "Close the queue" else "Show the queue",
+                    cell,
+                    on = open,
+                    modifier =
+                        Modifier
+                            .focusRequester(listReq)
+                            .onFocusChanged { if (it.isFocused) focusedButton = "list" else if (focusedButton == "list") focusedButton = null }
+                            // ▼ into the queue lands on the track playing.
+                            .onPreviewKeyEvent { e ->
+                                open && e.type == KeyEventType.KeyDown && e.key == Key.DirectionDown && currentReq.tryFocus()
+                            },
+                ) { if (open) closeQueue() else MusicUi.homeQueueOpen = true }
+                TileIconButton(
+                    TileIcon.Exit,
+                    "Close the music",
+                    cell,
+                    modifier =
+                        Modifier
+                            .focusProperties { right = FocusRequester.Cancel }
+                            .onFocusChanged { if (it.isFocused) focusedButton = "exit" else if (focusedButton == "exit") focusedButton = null },
+                ) {
+                    onExited()
+                    MusicPlayer.clear()
+                }
+            }
+        }
+        if (open) {
+            QueueList(
+                Modifier.fillMaxWidth().height(NowPlayingQueueHeight).onFocusChanged { queueFocused = it.hasFocus },
+                currentReq,
+            )
+        }
+    }
+}
+
+/**
+ * The queue under Home's tile: one column (bigger text) or two, by Settings or, on Auto, by the
+ * TV's text size. OK plays a track; holding OK: Play next, Remove from the queue.
+ */
+@Composable
+private fun QueueList(
+    modifier: Modifier,
+    currentReq: FocusRequester,
+) {
+    val q = MusicPlayer.queue
+    val playing = MusicPlayer.index
+    val cols =
+        when (Jdvr.prefs.musicQueueColumns) {
+            "1" -> 1
+            "2" -> 2
+            else -> if (LocalDensity.current.fontScale > 1.15f) 1 else 2
+        }
+    var menuFor by remember { mutableStateOf<Int?>(null) }
+    var refocus by remember { mutableStateOf<Int?>(null) }
+    // Opens with the track playing in view, a line or so below the top.
+    val grid = rememberLazyGridState(initialFirstVisibleItemIndex = ((playing / cols - 1) * cols).coerceAtLeast(0))
+    Column(modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp)) {
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Jc.Line))
+        Row(Modifier.fillMaxWidth().height(26.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("QUEUE", color = Jc.Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.4.sp)
+            val total = q.sumOf { it.durationMs ?: 0L }
+            Text("${q.size} tracks · ${trackTime(total)}", color = Jc.Muted, fontSize = 11.sp)
+            Box(Modifier.weight(1f))
+            Text("OK: play it · hold OK: Play next, Remove · List or Back: close", color = Jc.Focus, fontSize = 11.sp, maxLines = 1)
+        }
+        LazyVerticalGrid(
+            state = grid,
+            columns = GridCells.Fixed(cols),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+            modifier = Modifier.weight(1f),
+        ) {
+            itemsIndexed(q, key = { i, it -> "$i:${it.id}" }) { i, it ->
+                val me = remember { FocusRequester() }
+                LaunchedEffect(refocus) {
+                    if (refocus != null && i == refocus!!.coerceAtMost(q.lastIndex)) {
+                        me.tryFocus()
+                        refocus = null
+                    }
+                }
+                val on = i == playing
+                Surface(
+                    onClick = { MusicPlayer.jumpTo(i) },
+                    onLongClick = { menuFor = i },
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .height(34.dp)
+                            .focusRequester(me)
+                            .then(if (on) Modifier.focusRequester(currentReq) else Modifier)
+                            .onMenuKey { menuFor = i },
+                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
+                    colors =
+                        ClickableSurfaceDefaults.colors(
+                            containerColor = if (on) Jc.Panel2 else Color.Transparent,
+                            focusedContainerColor = Jc.Focus,
+                            contentColor = Jc.Text,
+                            focusedContentColor = Jc.OnFocus,
+                        ),
+                    scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
+                ) {
+                    val c = LocalContentColor.current
+                    Row(Modifier.fillMaxSize().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            if (on) "▶" else "${i + 1}",
+                            color = if (on) Jc.Title else Jc.Muted,
+                            fontSize = 12.sp,
+                            modifier = Modifier.width(22.dp),
+                            textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                        )
+                        Row(Modifier.weight(1f), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                it.name,
+                                color = if (on && c == Jc.Text) Jc.Title else c,
+                                fontSize = if (cols == 1) 16.sp else 14.sp,
+                                fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            if (cols == 1 && it.artist != null) Text(it.artist, color = Jc.Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        Text(trackTime(it.durationMs), color = if (c == Jc.Text) Jc.Muted else c, fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+    }
+    menuFor?.let { i ->
+        val it = q.getOrNull(i) ?: return@let
+        val close = {
+            refocus = menuFor
+            menuFor = null
+        }
+        androidx.compose.ui.window.Dialog(onDismissRequest = close, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+            MusicMenu(
+                title = it.name,
+                choices =
+                    listOfNotNull(
+                        if (i != MusicPlayer.index) "Play next" to { MusicPlayer.moveNext(i) } else null,
+                        "Remove from the queue" to { MusicPlayer.remove(i) },
+                    ),
+                onDismiss = close,
+            )
         }
     }
 }
@@ -235,7 +436,7 @@ private fun SongBar(
     }
 }
 
-private enum class TileIcon { Previous, Play, Pause, Next, Stop }
+private enum class TileIcon { Previous, Play, Pause, Next, Stop, List, Exit }
 
 @Composable
 private fun TileIconButton(
@@ -243,15 +444,18 @@ private fun TileIconButton(
     label: String,
     cell: Color,
     wide: Boolean = false,
+    // Switched on (List with the queue open).
+    on: Boolean = false,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     Surface(
         onClick = onClick,
-        modifier = Modifier.width(if (wide) 50.dp else 42.dp).height(42.dp),
+        modifier = modifier.width(if (wide) 50.dp else 42.dp).height(42.dp).semantics { contentDescription = label },
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
         colors =
             ClickableSurfaceDefaults.colors(
-                containerColor = cell,
+                containerColor = if (on) Jc.FocusFill else cell,
                 focusedContainerColor = Jc.Focus,
                 contentColor = Jc.Text,
                 focusedContentColor = Jc.OnFocus,
@@ -294,6 +498,18 @@ private fun DrawScope.drawTileIcon(
             tri(0.05f to 0.08f, 0.78f to 0.5f, 0.05f to 0.92f)
         }
         TileIcon.Stop -> drawRoundRect(c, Offset(w * 0.1f, h * 0.1f), Size(w * 0.8f, h * 0.8f), CornerRadius(w * 0.1f))
+        TileIcon.List -> {
+            val stroke = h * 0.13f
+            for (y in listOf(0.15f, 0.5f, 0.85f)) {
+                drawCircle(c, stroke * 0.75f, Offset(w * 0.08f, h * y))
+                drawLine(c, Offset(w * 0.3f, h * y), Offset(w, h * y), stroke, StrokeCap.Round)
+            }
+        }
+        TileIcon.Exit -> {
+            val stroke = h * 0.15f
+            drawLine(c, Offset(w * 0.12f, h * 0.12f), Offset(w * 0.88f, h * 0.88f), stroke, StrokeCap.Round)
+            drawLine(c, Offset(w * 0.88f, h * 0.12f), Offset(w * 0.12f, h * 0.88f), stroke, StrokeCap.Round)
+        }
     }
 }
 

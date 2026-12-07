@@ -1,5 +1,6 @@
 package com.mackandall.jdvr.ui
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.ScrollState
@@ -374,9 +375,14 @@ fun HomeScreen(
                         } else {
                             0.dp
                         }
-                    // The Now playing tile adds its own height: the tiles keep theirs and what's below moves down.
+                    // The Now playing tile adds its own height (and its queue's, open): the tiles keep theirs
+                    // and what's below moves down.
                     val musicSpace by androidx.compose.animation.core.animateDpAsState(
-                        if (showMusic) NowPlayingTileHeight + 12.dp else 0.dp,
+                        when {
+                            !showMusic -> 0.dp
+                            MusicUi.homeQueueOpen -> NowPlayingTileHeight + NowPlayingQueueHeight + 12.dp
+                            else -> NowPlayingTileHeight + 12.dp
+                        },
                         if (settled) androidx.compose.animation.core.spring() else androidx.compose.animation.core.snap(),
                         label = "musicSpace",
                     )
@@ -471,7 +477,7 @@ fun HomeScreen(
                             }
                         }
                         // The music playing: a slim tile across the screen; the rows below make room for it.
-                        // Gone (Stop, or the last track over) with focus in it: back to Home's first tile.
+                        // Gone (Exit, or the last track over) with focus in it: back to Home's first tile.
                         LaunchedEffect(showMusic) { if (!showMusic && musicFocused) entry.tryFocus() }
                         androidx.compose.animation.AnimatedVisibility(
                             showMusic,
@@ -482,7 +488,7 @@ fun HomeScreen(
                                 Modifier
                                     .padding(bottom = 12.dp)
                                     .fillMaxWidth()
-                                    .height(NowPlayingTileHeight)
+                                    .animateContentSize()
                                     .onFocusChanged { musicFocused = it.hasFocus },
                                 homePanel(),
                                 homePanel2(),
@@ -490,7 +496,7 @@ fun HomeScreen(
                                     MusicUi.wantNowPlaying = true
                                     onOpenScreen(com.mackandall.jdvr.Screen.Music)
                                 },
-                                onStopped = { entry.tryFocus() },
+                                onExited = { entry.tryFocus() },
                             )
                         }
                         val r2 = animatedWeight(if (row2) 1f else 0f, instant = !settled)

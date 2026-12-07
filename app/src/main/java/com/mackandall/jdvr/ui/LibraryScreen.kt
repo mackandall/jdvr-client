@@ -320,14 +320,14 @@ private fun LibraryGrid(
     }
 }
 
-private val LETTERS = listOf("#") + ('A'..'Z').map { it.toString() }
+internal val LETTERS = listOf("#") + ('A'..'Z').map { it.toString() }
 
 /**
  * The A–Z strip beside the grid. Resting on a letter scrolls the grid there; OK or Right goes into
  * the grid at that letter's first item. Letters with nothing under them are dimmed and skipped.
  */
 @Composable
-private fun LetterStrip(
+internal fun LetterStrip(
     present: Set<String>,
     current: String?,
     reqs: Map<String, FocusRequester>,

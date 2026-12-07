@@ -16,6 +16,7 @@ import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.ImageType
 import org.jellyfin.sdk.model.api.ItemFields
+import org.jellyfin.sdk.model.api.ItemFilter
 import org.jellyfin.sdk.model.api.ItemSortBy
 import org.jellyfin.sdk.model.api.SortOrder
 import java.util.UUID
@@ -51,6 +52,8 @@ data class Track(
     val number: Int?,
     val disc: Int?,
     val durationMs: Long?,
+    // When it was last played (Recently played only).
+    val playedAt: java.time.LocalDateTime? = null,
 )
 
 /** Albums and the rest in pages: one page, and how many there are in all. */
@@ -186,6 +189,60 @@ object Music {
                     enableUserData = false,
                 ).content.items
                 .map { it.toAlbum() }
+        }
+
+    /** Every album's letter (A–Z order, as the grid), for the Albums tab's letter strip. */
+    suspend fun albumLetters(): List<String> =
+        io {
+            api.itemsApi
+                .getItems(
+                    userId = Jdvr.userId,
+                    parentId = parent,
+                    recursive = true,
+                    includeItemTypes = listOf(BaseItemKind.MUSIC_ALBUM),
+                    sortBy = listOf(ItemSortBy.SORT_NAME),
+                    sortOrder = listOf(SortOrder.ASCENDING),
+                    fields = listOf(ItemFields.SORT_NAME),
+                    enableImages = false,
+                    enableUserData = false,
+                ).content.items
+                .map { letterOf(it.sortName ?: it.name) }
+        }
+
+    /** Every album artist's letter (A–Z order, as the grid), for the Artists tab's letter strip. */
+    suspend fun artistLetters(): List<String> =
+        io {
+            api.artistsApi
+                .getAlbumArtists(
+                    userId = Jdvr.userId,
+                    parentId = parent,
+                    sortBy = listOf(ItemSortBy.SORT_NAME),
+                    sortOrder = listOf(SortOrder.ASCENDING),
+                    fields = listOf(ItemFields.SORT_NAME),
+                    enableImages = false,
+                    enableUserData = false,
+                    enableTotalRecordCount = false,
+                ).content.items
+                .map { letterOf(it.sortName ?: it.name) }
+        }
+
+    /** The tracks played last (Jellyfin marks a track played as it starts), latest first. */
+    suspend fun recentlyPlayed(limit: Int = 200): List<Track> =
+        io {
+            api.itemsApi
+                .getItems(
+                    userId = Jdvr.userId,
+                    parentId = parent,
+                    recursive = true,
+                    includeItemTypes = listOf(BaseItemKind.AUDIO),
+                    filters = listOf(ItemFilter.IS_PLAYED),
+                    sortBy = listOf(ItemSortBy.DATE_PLAYED),
+                    sortOrder = listOf(SortOrder.DESCENDING),
+                    limit = limit,
+                    imageTypeLimit = 1,
+                    enableUserData = true,
+                ).content.items
+                .map { it.toTrack().copy(playedAt = it.userData?.lastPlayedDate) }
         }
 
     /** An album's tracks in disc and track order. */

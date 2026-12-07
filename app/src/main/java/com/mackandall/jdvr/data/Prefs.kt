@@ -576,7 +576,6 @@ class Prefs(
         p.edit().putBoolean("weekShortDays", v).apply()
     }
 
-    /** Home's list tiles (Recording now/next, Needs attention) are one stop each, opened with OK (off: ▼ goes through every line). */
     /** Home's Now playing tile: its LED equalizer moves with the music (off: still bars). */
     var musicEqualizer by mutableStateOf(p.getBoolean("musicEqualizer", true))
         private set
@@ -586,6 +585,25 @@ class Prefs(
         p.edit().putBoolean("musicEqualizer", v).apply()
     }
 
+    /** The queue opened from Home's Now playing tile: "auto" (two columns unless the TV's text is large), "1" or "2". */
+    var musicQueueColumns by mutableStateOf(p.getString("musicQueueColumns", AUTO) ?: AUTO)
+        private set
+
+    fun changeMusicQueueColumns(v: String) {
+        musicQueueColumns = v
+        p.edit().putString("musicQueueColumns", v).apply()
+    }
+
+    /** That queue closes by itself after this many seconds with no key pressed (0: only with List). */
+    var musicQueueClose by mutableIntStateOf(p.getInt("musicQueueClose", 60))
+        private set
+
+    fun changeMusicQueueClose(v: Int) {
+        musicQueueClose = v
+        p.edit().putInt("musicQueueClose", v).apply()
+    }
+
+    /** Home's list tiles (Recording now/next, Needs attention) are one stop each, opened with OK (off: ▼ goes through every line). */
     var homeListsWithOk by mutableStateOf(p.getBoolean("homeListsWithOk", true))
         private set
 

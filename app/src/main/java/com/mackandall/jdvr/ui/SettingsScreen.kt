@@ -262,7 +262,7 @@ fun SettingsScreen(
             if (com.mackandall.jdvr.data.Music.available) {
                 Options(
                     label = "Now playing (music)",
-                    help = "A tile under the top row while music is queued: the cover (OK: the Music player), Previous, Play/Pause, Next, Stop, and a bar to move through the song (OK, then ◄ ►). It goes when you press Stop or the last track ends.",
+                    help = "A tile under the top row while music is queued: the cover (OK: the Music player), Previous, Play/Pause, Next, Stop, a bar to move through the song (OK, then ◄ ►), List (the queue, to pick a track) and Exit. Stop only stops; the tile goes when you press Exit or the last track ends.",
                     options = listOf(Opt(Prefs.AUTO, "Auto"), Opt(Prefs.OFF, "Off")),
                     selected = if (prefs.homeTile("music") == Prefs.OFF) Prefs.OFF else Prefs.AUTO,
                 ) { prefs.changeHomeTile("music", it) }
@@ -273,6 +273,18 @@ fun SettingsScreen(
                         options = listOf(Opt(true, "Moving"), Opt(false, "Still")),
                         selected = prefs.musicEqualizer,
                     ) { prefs.changeMusicEqualizer(it) }
+                    Options(
+                        label = "   Queue on Home",
+                        help = "List on the Now playing tile opens the queue under it: in one column with bigger text, or two with smaller. Auto: two, unless the TV's text size is large.",
+                        options = listOf(Opt(Prefs.AUTO, "Auto"), Opt("1", "One column"), Opt("2", "Two columns")),
+                        selected = prefs.musicQueueColumns,
+                    ) { prefs.changeMusicQueueColumns(it) }
+                    Options(
+                        label = "   Close the queue after",
+                        help = "The queue opened with List goes back to the slim tile by itself after this long with no key pressed in the tile (List or Back close it any time).",
+                        options = listOf(Opt(60, "1 min"), Opt(120, "2 min"), Opt(0, "Never")),
+                        selected = prefs.musicQueueClose,
+                    ) { prefs.changeMusicQueueClose(it) }
                 }
             }
             SubSection("Weather and calendar")

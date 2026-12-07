@@ -3,6 +3,7 @@ package com.mackandall.jdvr.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,7 +38,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -57,14 +61,17 @@ import com.mackandall.jdvr.data.MusicPage
 import com.mackandall.jdvr.data.Track
 import com.mackandall.jdvr.data.attempt
 import com.mackandall.jdvr.player.MusicPlayer
+import java.util.UUID
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import java.util.UUID
 
 private enum class MusicTab(
     val label: String,
 ) {
+    Played("Recently played"),
     Recent("Recently added"),
     Albums("Albums"),
     Artists("Artists"),
@@ -83,6 +90,9 @@ object MusicUi {
 
     // Home tile's cover: Music opens on (or goes to) Now playing.
     var wantNowPlaying by mutableStateOf(false)
+
+    // Home tile's queue is open (List): Home makes room for it under the tile.
+    var homeQueueOpen by mutableStateOf(false)
 }
 
 /** A grid's loaded pages, kept while an album is open so Back returns to the same place. */
@@ -95,27 +105,34 @@ private class Paged<T>(
     val grid = LazyGridState()
     private val lock = Mutex()
 
-    suspend fun more() =
+    suspend fun more() = through(items.size)
+
+    /** Loads pages until item [i] is in (or the list ends): a letter's first item, far down. */
+    suspend fun through(i: Int) =
         lock.withLock {
-            if (total >= 0 && items.size >= total) return@withLock
-            val page = attempt { load(items.size, 120) }
-            if (page == null) {
-                failed = items.isEmpty()
-                return@withLock
+            while (items.size <= i && (total < 0 || items.size < total)) {
+                // Far down (a letter jump): everything up to it in one go, not page after page.
+                val page = attempt { load(items.size, maxOf(120, i + 1 - items.size)) }
+                if (page == null) {
+                    failed = items.isEmpty()
+                    return@withLock
+                }
+                items = items + page.items
+                total = page.total
+                if (page.items.isEmpty()) return@withLock
             }
-            items = items + page.items
-            total = page.total
         }
 }
 
 /**
- * Music (Jellyfin's music libraries): albums recently added or A–Z, album artists and genres;
+ * Music (Jellyfin's music libraries): tracks recently played, albums recently added or A–Z (with a
+ * letter strip, as are album artists), and genres;
  * an album's tracks; an artist's or genre's albums; and Now playing with the queue. OK on a track
  * plays the album from there; holding OK (or Menu) on one: Play next or Add to queue.
  */
 @Composable
 fun MusicScreen(entry: FocusRequester) {
-    var tab by remember { mutableStateOf(MusicTab.Recent) }
+    var tab by remember { mutableStateOf(MusicTab.Played) }
     var album by remember { mutableStateOf<Album?>(null) }
     var artist by remember { mutableStateOf<Artist?>(null) }
     var genre by remember { mutableStateOf<Genre?>(null) }
@@ -127,6 +144,17 @@ fun MusicScreen(entry: FocusRequester) {
     val albums = remember { Paged { s, c -> Music.albums(newest = false, start = s, count = c) } }
     val artists = remember { Paged { s, c -> Music.artists(s, c) } }
     var genres by remember { mutableStateOf<List<Genre>?>(null) }
+    var played by remember { mutableStateOf<List<Track>?>(null) }
+    var albumLetters by remember { mutableStateOf<List<String>>(emptyList()) }
+    var artistLetters by remember { mutableStateOf<List<String>>(emptyList()) }
+    // The letter strips' letters, ready before their tab opens (the server takes a few seconds).
+    LaunchedEffect(Unit) { albumLetters = attempt { Music.albumLetters() } ?: emptyList() }
+    LaunchedEffect(Unit) { artistLetters = attempt { Music.artistLetters() } ?: emptyList() }
+    LaunchedEffect(Unit) {
+        played = attempt { Music.recentlyPlayed() } ?: emptyList()
+        // Nothing played yet: open on what's new instead.
+        if (played.isNullOrEmpty() && tab == MusicTab.Played) tab = MusicTab.Recent
+    }
 
     DisposableEffect(nowPlaying) {
         MusicUi.nowPlayingOpen = nowPlaying
@@ -204,7 +232,7 @@ fun MusicScreen(entry: FocusRequester) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Music", color = Jc.Title, fontSize = 26.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(end = 8.dp))
             MusicTab.entries.forEach { t ->
-                Button(t.label, primary = t == tab, compact = true, modifier = if (t == MusicTab.Recent && !MusicPlayer.active) Modifier.focusRequester(entry) else Modifier) {
+                Button(t.label, primary = t == tab, compact = true, modifier = if (t == MusicTab.entries.first() && !MusicPlayer.active) Modifier.focusRequester(entry) else Modifier) {
                     if (tab != t) restore = null
                     tab = t
                 }
@@ -216,9 +244,20 @@ fun MusicScreen(entry: FocusRequester) {
         }
         Box(Modifier.height(10.dp))
         when (tab) {
-            MusicTab.Recent -> AlbumGrid(recent, restore) { album = it }
-            MusicTab.Albums -> AlbumGrid(albums, restore) { album = it }
-            MusicTab.Artists -> ArtistGrid(artists, restore) { artist = it }
+            MusicTab.Played -> {
+                // Opened again: what was played since.
+                LaunchedEffect(Unit) { if (played != null) played = attempt { Music.recentlyPlayed() } ?: played }
+                PlayedList(played, onOpenAlbum = { album = it }, onNowPlaying = { nowPlaying = true })
+            }
+            MusicTab.Recent -> AlbumGrid(recent, restore, null) { album = it }
+            MusicTab.Albums -> {
+                LaunchedEffect(Unit) { if (albumLetters.isEmpty()) albumLetters = attempt { Music.albumLetters() } ?: emptyList() }
+                AlbumGrid(albums, restore, albumLetters) { album = it }
+            }
+            MusicTab.Artists -> {
+                LaunchedEffect(Unit) { if (artistLetters.isEmpty()) artistLetters = attempt { Music.artistLetters() } ?: emptyList() }
+                ArtistGrid(artists, restore, artistLetters) { artist = it }
+            }
             MusicTab.Genres -> {
                 LaunchedEffect(Unit) { if (genres == null) genres = attempt { Music.genres() } ?: emptyList() }
                 GenreGrid(genres, restore) { genre = it }
@@ -233,6 +272,8 @@ private fun <T> PagedGrid(
     columns: Int,
     empty: String,
     restore: UUID?,
+    // A–Z order: every item's letter, for the strip beside the grid (null: no strip).
+    letters: List<String>?,
     idOf: (T) -> UUID,
     cell: @Composable (T, Modifier) -> Unit,
 ) {
@@ -244,18 +285,82 @@ private fun <T> PagedGrid(
         else -> {
             val first = remember { FocusRequester() }
             LaunchedEffect(Unit) { if (restore == null) first.tryFocus() }
-            LazyVerticalGrid(
-                state = paged.grid,
-                columns = GridCells.Fixed(columns),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-                contentPadding = PaddingValues(top = 10.dp, bottom = 90.dp),
+            val scope = rememberCoroutineScope()
+            val strip = !letters.isNullOrEmpty()
+            val firstOf = remember(letters) { buildMap { letters?.forEachIndexed { i, l -> putIfAbsent(l, i) } } }
+            val letterReqs = remember { LETTERS.associateWith { FocusRequester() } }
+            // The cards on screen, by index, to focus one after a jump.
+            val itemReqs = remember { mutableMapOf<Int, FocusRequester>() }
+            var focusedIndex by remember { mutableIntStateOf(0) }
+            val currentLetter = letters?.getOrNull(focusedIndex)
+            var jumpJob by remember { mutableStateOf<Job?>(null) }
+
+            // Scrolls to the letter's first item; with [focus], puts the cursor on it.
+            fun jump(
+                letter: String,
+                focus: Boolean,
             ) {
-                itemsIndexed(paged.items, key = { _, it -> idOf(it) }) { i, it ->
-                    if (i >= paged.items.size - 18) LaunchedEffect(paged.items.size) { paged.more() }
-                    val me = remember { FocusRequester() }
-                    LaunchedEffect(Unit) { if (idOf(it) == restore) me.tryFocus() }
-                    cell(it, (if (i == 0) Modifier.focusRequester(first) else Modifier).focusRequester(me))
+                val idx = firstOf[letter] ?: return
+                jumpJob?.cancel()
+                jumpJob =
+                    scope.launch {
+                        paged.through(idx + 30)
+                        runCatching { paged.grid.scrollToItem(idx) }
+                        if (focus) {
+                            repeat(20) {
+                                delay(40)
+                                val r = itemReqs[idx] ?: return@repeat
+                                if (r.tryFocus()) return@launch
+                            }
+                        }
+                    }
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                if (strip) {
+                    LetterStrip(
+                        present = firstOf.keys,
+                        current = currentLetter,
+                        reqs = letterReqs,
+                        onPreview = { if (it != currentLetter) jump(it, focus = false) },
+                        onEnter = { l ->
+                            // Back to the card it came from when the letter hasn't changed.
+                            val back = itemReqs[focusedIndex].takeIf { l == currentLetter }
+                            if (back == null || !back.tryFocus()) jump(l, focus = true)
+                        },
+                    )
+                }
+                LazyVerticalGrid(
+                    state = paged.grid,
+                    columns = GridCells.Fixed(columns),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    contentPadding = PaddingValues(top = 10.dp, bottom = 90.dp),
+                ) {
+                    itemsIndexed(paged.items, key = { _, it -> idOf(it) }) { i, it ->
+                        if (i >= paged.items.size - 18) LaunchedEffect(paged.items.size) { paged.more() }
+                        val me = remember { FocusRequester() }
+                        DisposableEffect(i, me) {
+                            itemReqs[i] = me
+                            onDispose { if (itemReqs[i] === me) itemReqs.remove(i) }
+                        }
+                        LaunchedEffect(Unit) { if (idOf(it) == restore) me.tryFocus() }
+                        val letter = letters?.getOrNull(i)
+                        cell(
+                            it,
+                            (if (i == 0) Modifier.focusRequester(first) else Modifier)
+                                .focusRequester(me)
+                                .onFocusChanged { f -> if (f.isFocused) focusedIndex = i }
+                                // First column: Left goes to this item's letter on the strip.
+                                .then(
+                                    if (strip && i % columns == 0 && letter != null) {
+                                        Modifier.focusProperties { left = letterReqs[letter] ?: FocusRequester.Default }
+                                    } else {
+                                        Modifier
+                                    },
+                                ),
+                        )
+                    }
                 }
             }
         }
@@ -266,15 +371,17 @@ private fun <T> PagedGrid(
 private fun AlbumGrid(
     paged: Paged<Album>,
     restore: UUID?,
+    letters: List<String>?,
     onOpen: (Album) -> Unit,
-) = PagedGrid(paged, 6, "No albums in the music library.", restore, { it.id }) { a, m -> AlbumCard(a, m) { onOpen(a) } }
+) = PagedGrid(paged, 6, "No albums in the music library.", restore, letters, { it.id }) { a, m -> AlbumCard(a, m) { onOpen(a) } }
 
 @Composable
 private fun ArtistGrid(
     paged: Paged<Artist>,
     restore: UUID?,
+    letters: List<String>?,
     onOpen: (Artist) -> Unit,
-) = PagedGrid(paged, 6, "No artists in the music library.", restore, { it.id }) { a, m ->
+) = PagedGrid(paged, 6, "No artists in the music library.", restore, letters, { it.id }) { a, m ->
     CoverCard(a.id, a.name, null, a.hasImage, m, round = true) { onOpen(a) }
 }
 
@@ -314,6 +421,146 @@ private fun GenreGrid(
                 }
             }
         }
+    }
+}
+
+/**
+ * Recently played: the tracks played last, latest first, with when. Play all / Shuffle; OK plays
+ * from that track on down the list; holding OK: Play next, Add to queue, Go to album.
+ */
+@Composable
+private fun PlayedList(
+    tracks: List<Track>?,
+    onOpenAlbum: (Album) -> Unit,
+    onNowPlaying: () -> Unit,
+) {
+    var menuFor by remember { mutableStateOf<Int?>(null) }
+    var refocus by remember { mutableStateOf<Int?>(null) }
+    var note by remember { mutableStateOf<String?>(null) }
+    val list = tracks.orEmpty()
+    val first = remember { FocusRequester() }
+    val playAll = remember { FocusRequester() }
+    LaunchedEffect(tracks != null) { if (list.isNotEmpty()) first.tryFocus() }
+    when {
+        tracks == null -> Text("Loading…", color = Jc.Muted, fontSize = 16.sp)
+        list.isEmpty() -> Text("Nothing played yet. Tracks show here once they've played.", color = Jc.Muted, fontSize = 16.sp)
+        else -> {
+            Column {
+                // Coming down from the tabs: Play all first.
+                Row(
+                    Modifier.focusRestorer(playAll).focusGroup(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Button("Play all", compact = true, modifier = Modifier.focusRequester(playAll)) {
+                        MusicPlayer.play(list)
+                        onNowPlaying()
+                    }
+                    Button("Shuffle", compact = true) {
+                        MusicPlayer.play(list.shuffled())
+                        onNowPlaying()
+                    }
+                    Text(note ?: "${list.size} tracks, latest first", color = if (note != null) Jc.Green else Jc.Muted, fontSize = 14.sp, modifier = Modifier.padding(start = 6.dp))
+                }
+                Box(Modifier.height(8.dp))
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(top = 4.dp, bottom = 90.dp)) {
+                    itemsIndexed(list, key = { i, t -> "$i:${t.id}" }) { i, t ->
+                        val me = remember { FocusRequester() }
+                        LaunchedEffect(refocus) {
+                            if (refocus == i) {
+                                me.tryFocus()
+                                refocus = null
+                            }
+                        }
+                        PlayedRow(
+                            t,
+                            on = MusicPlayer.current?.id == t.id,
+                            modifier =
+                                (if (i == 0) Modifier.focusRequester(first).focusProperties { up = playAll } else Modifier)
+                                    .focusRequester(me),
+                            onHold = { menuFor = i },
+                        ) {
+                            MusicPlayer.play(list, i)
+                            onNowPlaying()
+                        }
+                    }
+                }
+            }
+        }
+    }
+    menuFor?.let { i ->
+        val t = list.getOrNull(i) ?: return@let
+        MusicMenu(
+            title = t.name,
+            choices =
+                listOfNotNull(
+                    "Play next" to {
+                        val was = MusicPlayer.active
+                        MusicPlayer.playNext(listOf(t))
+                        note = if (was) "${t.name} plays next." else "Playing ${t.name}."
+                    },
+                    "Add to queue" to {
+                        val was = MusicPlayer.active
+                        MusicPlayer.addToQueue(listOf(t))
+                        note = if (was) "Added ${t.name} to the queue." else "Playing ${t.name}."
+                    },
+                    t.albumId?.let { id -> "Go to album" to { onOpenAlbum(Album(id, t.album.orEmpty(), t.artist, null, null, true)) } },
+                ),
+            onDismiss = {
+                refocus = menuFor
+                menuFor = null
+            },
+        )
+    }
+}
+
+@Composable
+private fun PlayedRow(
+    track: Track,
+    on: Boolean,
+    modifier: Modifier,
+    onHold: () -> Unit,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        onLongClick = onHold,
+        modifier = modifier.fillMaxWidth().onMenuKey(onHold),
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(9.dp)),
+        colors = ClickableSurfaceDefaults.colors(containerColor = Jc.Panel, focusedContainerColor = Jc.FocusFill),
+        border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(2.dp, Jc.Focus))),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.01f),
+    ) {
+        Row(Modifier.padding(start = 6.dp, end = 14.dp, top = 5.dp, bottom = 5.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Cover(track.coverId, track.coverId != null, Modifier.size(36.dp).background(Jc.Panel2, RoundedCornerShape(5.dp)), 100)
+            Text(
+                (if (on) "▶ " else "") + track.name,
+                color = if (on) Jc.Focus else Jc.Text,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.width(340.dp),
+            )
+            Text(listOfNotNull(track.artist, track.album).joinToString(" · "), color = Jc.Muted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text(playedWhen(track.playedAt), color = Jc.Muted, fontSize = 13.sp)
+            Text(trackTime(track.durationMs), color = Jc.Muted, fontSize = 13.sp, modifier = Modifier.width(48.dp), textAlign = androidx.compose.ui.text.style.TextAlign.End)
+        }
+    }
+}
+
+// "Today 2:41 PM", "Yesterday 9:14 PM", "Thu 7:12 PM", "Nov 29" (the SDK gives the TV's local time).
+private fun playedWhen(t: java.time.LocalDateTime?): String {
+    if (t == null) return ""
+    val days =
+        java.time.temporal.ChronoUnit.DAYS
+            .between(t.toLocalDate(), java.time.LocalDate.now())
+    val clock = t.format(java.time.format.DateTimeFormatter.ofPattern("h:mm a"))
+    return when {
+        days <= 0L -> "Today $clock"
+        days == 1L -> "Yesterday $clock"
+        days < 7L -> t.format(java.time.format.DateTimeFormatter.ofPattern("EEE")) + " $clock"
+        else -> t.format(java.time.format.DateTimeFormatter.ofPattern("MMM d"))
     }
 }
 
@@ -669,7 +916,7 @@ private fun NowPlaying(onOpenAlbum: (Album) -> Unit) {
 
 /** Holding OK on a track: a short menu over the screen; Back closes it. */
 @Composable
-private fun MusicMenu(
+internal fun MusicMenu(
     title: String,
     choices: List<Pair<String, () -> Unit>>,
     onDismiss: () -> Unit,
