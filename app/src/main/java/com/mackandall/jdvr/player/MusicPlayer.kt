@@ -30,6 +30,7 @@ import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import com.mackandall.jdvr.MainActivity
 import com.mackandall.jdvr.data.Jdvr
+import com.mackandall.jdvr.data.attempt
 import com.mackandall.jdvr.data.Music
 import com.mackandall.jdvr.data.Track
 import kotlinx.coroutines.CoroutineScope
@@ -141,6 +142,7 @@ object MusicPlayer {
                 problem = null
                 report(current)
                 update()
+                keepGoing()
             }
 
             override fun onPlayerError(error: PlaybackException) {
@@ -230,6 +232,26 @@ object MusicPlayer {
         index = start.coerceIn(0, tracks.lastIndex)
         p.prepare()
         p.play()
+        keepGoing()
+    }
+
+    private var extending = false
+
+    /**
+     * Keep playing (Settings › Playback): on the queue's last track, Jellyfin's Instant Mix from it
+     * goes on the end (what's queued already left out), so the music doesn't stop at the end.
+     */
+    private fun keepGoing() {
+        if (!Jdvr.prefs.musicKeepPlaying || extending || index < 0 || index != queue.lastIndex) return
+        val seed = current ?: return
+        extending = true
+        scope.launch {
+            val mix = attempt { Music.instantMix(seed) }.orEmpty()
+            extending = false
+            val have = queue.map { it.id }.toSet()
+            val add = mix.filter { it.id !in have }
+            if (add.isNotEmpty() && active && index == queue.lastIndex) addToQueue(add)
+        }
     }
 
     /** Puts [tracks] right after the one playing (or plays them, with nothing queued). */
@@ -297,6 +319,7 @@ object MusicPlayer {
         queue = queue.filterIndexed { j, _ -> j != i }
         p.removeMediaItem(i)
         index = p.currentMediaItemIndex
+        keepGoing()
     }
 
     /** Live TV, a recording or Multiview is starting: the music pauses (and stays paused). */

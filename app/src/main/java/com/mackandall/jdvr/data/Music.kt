@@ -9,6 +9,7 @@ import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.artistsApi
 import org.jellyfin.sdk.api.client.extensions.genresApi
 import org.jellyfin.sdk.api.client.extensions.imageApi
+import org.jellyfin.sdk.api.client.extensions.instantMixApi
 import org.jellyfin.sdk.api.client.extensions.itemsApi
 import org.jellyfin.sdk.api.client.extensions.playStateApi
 import org.jellyfin.sdk.api.client.extensions.userViewsApi
@@ -47,6 +48,8 @@ data class Track(
     val artist: String?,
     val album: String?,
     val albumId: UUID?,
+    // Its (first) artist, for "more by the same artist" after a single.
+    val artistId: UUID? = null,
     // The album's cover (a track rarely has its own).
     val coverId: UUID?,
     val number: Int?,
@@ -226,8 +229,21 @@ object Music {
                 .map { letterOf(it.sortName ?: it.name) }
         }
 
-    /** The tracks played last (Jellyfin marks a track played as it starts), latest first. */
-    suspend fun recentlyPlayed(limit: Int = 200): List<Track> =
+    /**
+     * The tracks played last (Jellyfin marks a track played as it starts), latest first: those of
+     * the last [days] days (0: up to [limit]). Nothing that recent: the latest 50, so it's never empty.
+     */
+    suspend fun recentlyPlayed(
+        days: Int,
+        limit: Int = 200,
+    ): List<Track> {
+        val all = playedTracks(limit)
+        if (days <= 0) return all
+        val since = java.time.LocalDateTime.now().minusDays(days.toLong())
+        return all.filter { it.playedAt?.isAfter(since) == true }.ifEmpty { all.take(50) }
+    }
+
+    private suspend fun playedTracks(limit: Int): List<Track> =
         io {
             api.itemsApi
                 .getItems(
@@ -258,6 +274,54 @@ object Music {
                     enableImages = false,
                     enableUserData = false,
                 ).content.items
+                .map { it.toTrack() }
+        }
+
+    /**
+     * What to play for one track picked from a list of loose tracks (Recently played): its album from
+     * that track, or, for a single (no album, or an album of one), the track then more by its artist
+     * shuffled, or (nothing else by them) the track then Jellyfin's Instant Mix from it. The list and
+     * where to start in it.
+     */
+    suspend fun around(t: Track): Pair<List<Track>, Int> {
+        val album = t.albumId?.let { attempt { tracks(it) } }.orEmpty()
+        val at = album.indexOfFirst { it.id == t.id }
+        if (album.size > 1 && at >= 0) return album to at
+        val more = t.artistId?.let { attempt { byArtist(it) } }.orEmpty().filter { it.id != t.id }
+        if (more.isNotEmpty()) return (listOf(t) + more) to 0
+        return (listOf(t) + (attempt { instantMix(t) }.orEmpty().filter { it.id != t.id })) to 0
+    }
+
+    /** Up to [limit] tracks an artist sings on or is the album artist of, in random order. */
+    suspend fun byArtist(
+        artistId: UUID,
+        limit: Int = 100,
+    ): List<Track> =
+        io {
+            api.itemsApi
+                .getItems(
+                    userId = Jdvr.userId,
+                    parentId = parent,
+                    recursive = true,
+                    includeItemTypes = listOf(BaseItemKind.AUDIO),
+                    artistIds = listOf(artistId),
+                    sortBy = listOf(ItemSortBy.RANDOM),
+                    limit = limit,
+                    enableImages = false,
+                    enableUserData = false,
+                ).content.items
+                .map { it.toTrack() }
+        }
+
+    /** Jellyfin's Instant Mix from a track: songs sharing its genres and artist, picked by the server. */
+    suspend fun instantMix(
+        t: Track,
+        limit: Int = 50,
+    ): List<Track> =
+        io {
+            api.instantMixApi
+                .getInstantMixFromSong(itemId = t.id, userId = Jdvr.userId, limit = limit, enableImages = false, enableUserData = false)
+                .content.items
                 .map { it.toTrack() }
         }
 
@@ -343,6 +407,7 @@ object Music {
             artist = artists?.joinToString(", ")?.takeIf { it.isNotBlank() } ?: albumArtist,
             album = album,
             albumId = albumId,
+            artistId = artistItems?.firstOrNull()?.id ?: albumArtists?.firstOrNull()?.id,
             coverId = if (imageTags?.containsKey(ImageType.PRIMARY) == true) id else albumId,
             number = indexNumber,
             disc = parentIndexNumber,

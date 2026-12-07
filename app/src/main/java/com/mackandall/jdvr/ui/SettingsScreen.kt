@@ -594,6 +594,27 @@ fun SettingsScreen(
                     selected = prefs.speakerNudgeAnywhere,
                 ) { prefs.changeSpeakerNudgeAnywhere(it) }
             }
+            if (com.mackandall.jdvr.data.Music.available) {
+                SubSection("Music")
+                Options(
+                    label = "Recently played: a track picked plays",
+                    help = "OK on a track in Music's Recently played: its album from that track (a single: then more by the same artist), or the Recently played list from that track down. Play all and Shuffle always play the list.",
+                    options = listOf(Opt("album", "Its album"), Opt("list", "The list from there")),
+                    selected = prefs.musicPickPlays,
+                ) { prefs.changeMusicPickPlays(it) }
+                Options(
+                    label = "Recently played shows",
+                    help = "How far back Music's Recently played goes. Nothing played that recently: the latest 50 tracks.",
+                    options = listOf(Opt(7, "1 week"), Opt(14, "2 weeks"), Opt(30, "1 month"), Opt(0, "Everything")),
+                    selected = prefs.musicPlayedDays,
+                ) { prefs.changeMusicPlayedDays(it) }
+                Options(
+                    label = "When the queue ends",
+                    help = "Keep going: on the last track, Jellyfin's Instant Mix from it is added (songs with the same genres and artist), like a radio. Stop: the music and Home's Now playing tile end with the last track.",
+                    options = listOf(Opt(false, "Stop"), Opt(true, "Keep going")),
+                    selected = prefs.musicKeepPlaying,
+                ) { prefs.changeMusicKeepPlaying(it) }
+            }
             Section("Menu", at("menu"))
             Choice(
                 label = "Menu entries",

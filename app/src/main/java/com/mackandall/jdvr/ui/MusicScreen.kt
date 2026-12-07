@@ -56,6 +56,7 @@ import coil3.compose.AsyncImage
 import com.mackandall.jdvr.data.Album
 import com.mackandall.jdvr.data.Artist
 import com.mackandall.jdvr.data.Genre
+import com.mackandall.jdvr.data.Jdvr
 import com.mackandall.jdvr.data.Music
 import com.mackandall.jdvr.data.MusicPage
 import com.mackandall.jdvr.data.Track
@@ -151,7 +152,7 @@ fun MusicScreen(entry: FocusRequester) {
     LaunchedEffect(Unit) { albumLetters = attempt { Music.albumLetters() } ?: emptyList() }
     LaunchedEffect(Unit) { artistLetters = attempt { Music.artistLetters() } ?: emptyList() }
     LaunchedEffect(Unit) {
-        played = attempt { Music.recentlyPlayed() } ?: emptyList()
+        played = attempt { Music.recentlyPlayed(Jdvr.prefs.musicPlayedDays) } ?: emptyList()
         // Nothing played yet: open on what's new instead.
         if (played.isNullOrEmpty() && tab == MusicTab.Played) tab = MusicTab.Recent
     }
@@ -246,7 +247,7 @@ fun MusicScreen(entry: FocusRequester) {
         when (tab) {
             MusicTab.Played -> {
                 // Opened again: what was played since.
-                LaunchedEffect(Unit) { if (played != null) played = attempt { Music.recentlyPlayed() } ?: played }
+                LaunchedEffect(Unit) { if (played != null) played = attempt { Music.recentlyPlayed(Jdvr.prefs.musicPlayedDays) } ?: played }
                 PlayedList(played, onOpenAlbum = { album = it }, onNowPlaying = { nowPlaying = true })
             }
             MusicTab.Recent -> AlbumGrid(recent, restore, null) { album = it }
@@ -425,8 +426,9 @@ private fun GenreGrid(
 }
 
 /**
- * Recently played: the tracks played last, latest first, with when. Play all / Shuffle; OK plays
- * from that track on down the list; holding OK: Play next, Add to queue, Go to album.
+ * Recently played: the tracks played last, latest first, with when. Play all / Shuffle play the list;
+ * OK plays that track's album from it (Settings: or the list from it); holding OK: Play next, Add
+ * to queue, Go to album.
  */
 @Composable
 private fun PlayedList(
@@ -440,6 +442,7 @@ private fun PlayedList(
     val list = tracks.orEmpty()
     val first = remember { FocusRequester() }
     val playAll = remember { FocusRequester() }
+    val scope = rememberCoroutineScope()
     LaunchedEffect(tracks != null) { if (list.isNotEmpty()) first.tryFocus() }
     when {
         tracks == null -> Text("Loading…", color = Jc.Muted, fontSize = 16.sp)
@@ -460,7 +463,7 @@ private fun PlayedList(
                         MusicPlayer.play(list.shuffled())
                         onNowPlaying()
                     }
-                    Text(note ?: "${list.size} tracks, latest first", color = if (note != null) Jc.Green else Jc.Muted, fontSize = 14.sp, modifier = Modifier.padding(start = 6.dp))
+                    Text(note ?: "${list.size} tracks, latest first" + playedSpan(list), color = if (note != null) Jc.Green else Jc.Muted, fontSize = 14.sp, modifier = Modifier.padding(start = 6.dp))
                 }
                 Box(Modifier.height(8.dp))
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(top = 4.dp, bottom = 90.dp)) {
@@ -480,8 +483,17 @@ private fun PlayedList(
                                     .focusRequester(me),
                             onHold = { menuFor = i },
                         ) {
-                            MusicPlayer.play(list, i)
-                            onNowPlaying()
+                            if (Jdvr.prefs.musicPickPlays == "list") {
+                                MusicPlayer.play(list, i)
+                                onNowPlaying()
+                            } else {
+                                // Its album from this track (a single: more by the artist, or a mix).
+                                scope.launch {
+                                    val (tracks, at) = Music.around(t)
+                                    MusicPlayer.play(tracks, at)
+                                    onNowPlaying()
+                                }
+                            }
                         }
                     }
                 }
@@ -511,6 +523,20 @@ private fun PlayedList(
                 menuFor = null
             },
         )
+    }
+}
+
+// " · last 2 weeks" when the list is that span (not the latest-50 stand-in nor "Everything").
+private fun playedSpan(list: List<Track>): String {
+    val days = Jdvr.prefs.musicPlayedDays
+    if (days <= 0) return ""
+    val since = java.time.LocalDateTime.now().minusDays(days.toLong())
+    if (list.any { it.playedAt?.isAfter(since) != true }) return ""
+    return when (days) {
+        7 -> " · last week"
+        14 -> " · last 2 weeks"
+        30 -> " · last month"
+        else -> " · last $days days"
     }
 }
 

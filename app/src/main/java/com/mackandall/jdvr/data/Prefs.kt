@@ -603,6 +603,33 @@ class Prefs(
         p.edit().putInt("musicQueueClose", v).apply()
     }
 
+    /** A track picked in Music's Recently played plays its album from there ("album"), or the list from there ("list"). */
+    var musicPickPlays by mutableStateOf(p.getString("musicPickPlays", "album") ?: "album")
+        private set
+
+    fun changeMusicPickPlays(v: String) {
+        musicPickPlays = v
+        p.edit().putString("musicPickPlays", v).apply()
+    }
+
+    /** Music's Recently played shows the last this many days (0: everything, up to 200 tracks). */
+    var musicPlayedDays by mutableIntStateOf(p.getInt("musicPlayedDays", 14))
+        private set
+
+    fun changeMusicPlayedDays(v: Int) {
+        musicPlayedDays = v
+        p.edit().putInt("musicPlayedDays", v).apply()
+    }
+
+    /** When the queue reaches its last track, add Jellyfin's Instant Mix from it rather than stopping at the end. */
+    var musicKeepPlaying by mutableStateOf(p.getBoolean("musicKeepPlaying", false))
+        private set
+
+    fun changeMusicKeepPlaying(v: Boolean) {
+        musicKeepPlaying = v
+        p.edit().putBoolean("musicKeepPlaying", v).apply()
+    }
+
     /** Home's list tiles (Recording now/next, Needs attention) are one stop each, opened with OK (off: ▼ goes through every line). */
     var homeListsWithOk by mutableStateOf(p.getBoolean("homeListsWithOk", true))
         private set
