@@ -671,8 +671,11 @@ internal fun Cover(
     modifier: Modifier,
     size: Int = 400,
 ) {
-    Box(modifier.background(Jc.Panel2), contentAlignment = Alignment.Center) {
-        Text("♪", color = Jc.Muted, fontSize = 40.sp)
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier.background(Jc.Panel2), contentAlignment = Alignment.Center) {
+        // Half the cover, at most 40 sp: a fixed 40 sp was cut off in a song row's small cover.
+        val side = minOf(maxWidth, maxHeight)
+        val note = if (side == androidx.compose.ui.unit.Dp.Infinity) 40.sp else with(androidx.compose.ui.platform.LocalDensity.current) { (side * 0.5f).toSp() }
+        Text("♪", color = Jc.Muted, fontSize = if (note.value < 40f) note else 40.sp, lineHeight = if (note.value < 40f) note else 40.sp, maxLines = 1)
         if (id != null && hasImage) {
             AsyncImage(model = Music.coverUrl(id, size), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         }
@@ -1082,6 +1085,8 @@ internal fun LazyListScope.musicResults(
     // An item to put focus back on (coming back to these results), and what to do once it has it.
     back: UUID? = null,
     onBack: () -> Unit = {},
+    // Put on the first result (the first artist, else album, else song): ▼ from the search box goes there.
+    first: FocusRequester? = null,
     onArtist: (Artist) -> Unit,
     onAlbum: (Album) -> Unit,
     onSong: (Track) -> Unit,
@@ -1091,8 +1096,9 @@ internal fun LazyListScope.musicResults(
         item { ResultHeading("Artists", r.artists.size) }
         item {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(vertical = 6.dp, horizontal = 4.dp)) {
-                items(r.artists, key = { it.id }) { a ->
-                    Box(Modifier.width(112.dp)) { CoverCard(a.id, a.name, null, a.hasImage, Modifier.backHere(a.id, back, onBack), round = true) { onArtist(a) } }
+                itemsIndexed(r.artists, key = { _, a -> a.id }) { i, a ->
+                    val m = Modifier.backHere(a.id, back, onBack).rowEnd(i == r.artists.lastIndex).firstOf(first, i == 0)
+                    Box(Modifier.width(112.dp)) { CoverCard(a.id, a.name, null, a.hasImage, m, round = true) { onArtist(a) } }
                 }
             }
         }
@@ -1101,19 +1107,29 @@ internal fun LazyListScope.musicResults(
         item { ResultHeading("Albums", r.albums.size) }
         item {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(vertical = 6.dp, horizontal = 4.dp)) {
-                items(r.albums, key = { it.id }) { a ->
-                    Box(Modifier.width(112.dp)) { AlbumCard(a, Modifier.backHere(a.id, back, onBack)) { onAlbum(a) } }
+                itemsIndexed(r.albums, key = { _, a -> a.id }) { i, a ->
+                    val m = Modifier.backHere(a.id, back, onBack).rowEnd(i == r.albums.lastIndex).firstOf(first, i == 0 && r.artists.isEmpty())
+                    Box(Modifier.width(112.dp)) { AlbumCard(a, m) { onAlbum(a) } }
                 }
             }
         }
     }
     if (r.songs.isNotEmpty()) {
         item { ResultHeading("Songs", r.songs.size) }
-        items(r.songs.take(maxSongs), key = { "song:${it.id}" }) { t ->
-            PlayedRow(t, on = MusicPlayer.current?.id == t.id, modifier = songModifier.backHere(t.id, back, onBack), onHold = { onSongHold(t) }) { onSong(t) }
+        itemsIndexed(r.songs.take(maxSongs), key = { _, t -> "song:${t.id}" }) { i, t ->
+            val m = songModifier.backHere(t.id, back, onBack).firstOf(first, i == 0 && r.artists.isEmpty() && r.albums.isEmpty())
+            PlayedRow(t, on = MusicPlayer.current?.id == t.id, modifier = m, onHold = { onSongHold(t) }) { onSong(t) }
         }
     }
 }
+
+/** The last card in a row: ► stays on it (it went up to the nearest tab). */
+internal fun Modifier.rowEnd(last: Boolean): Modifier = if (last) focusProperties { right = FocusRequester.Cancel } else this
+
+private fun Modifier.firstOf(
+    first: FocusRequester?,
+    isFirst: Boolean,
+): Modifier = if (first != null && isFirst) focusRequester(first) else this
 
 /** Focus on this item when it's the one to come back to ([back]). */
 @Composable
@@ -1183,6 +1199,7 @@ private fun MusicSearchTab(
     onNowPlaying: () -> Unit,
 ) {
     val text = MusicUi.searchText
+    val firstResult = remember { FocusRequester() }
     var results by remember { mutableStateOf(MusicUi.searchResults.takeIf { MusicUi.searchResultsFor == text.trim() }) }
     var searching by remember { mutableStateOf(false) }
     var menuFor by remember { mutableStateOf<Track?>(null) }
@@ -1215,7 +1232,7 @@ private fun MusicSearchTab(
     }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            MusicSearchField(text, "An artist, album or song", Modifier.width(560.dp)) { MusicUi.searchText = it }
+            MusicSearchField(text, "An artist, album or song", Modifier.width(560.dp), down = firstResult) { MusicUi.searchText = it }
             val r = results
             Text(
                 note ?: when {
@@ -1236,6 +1253,7 @@ private fun MusicSearchTab(
                     maxSongs = 40,
                     back = MusicUi.searchBack,
                     onBack = { MusicUi.searchBack = null },
+                    first = firstResult,
                     onArtist = {
                         MusicUi.searchPicked = it.id
                         onOpenArtist(it)

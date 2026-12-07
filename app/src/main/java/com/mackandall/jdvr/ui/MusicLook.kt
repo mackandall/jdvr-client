@@ -175,9 +175,14 @@ internal fun MusicSearchField(
     text: String,
     hint: String,
     modifier: Modifier = Modifier,
+    // Where ▼ goes (the first result) when it's on screen; else the nearest thing below.
+    down: FocusRequester? = null,
     onChange: (String) -> Unit,
 ) {
     val focusManager = LocalFocusManager.current
+    fun goDown() {
+        if (down?.tryFocus() != true) focusManager.moveFocus(FocusDirection.Down)
+    }
     var editing by remember { mutableStateOf(false) }
     // Typing ends when the field loses focus, but only once it has had it.
     var hadFocus by remember { mutableStateOf(false) }
@@ -189,7 +194,15 @@ internal fun MusicSearchField(
                 hadFocus = false
                 editing = true
             },
-            modifier = modifier.focusRequester(box),
+            modifier =
+                modifier.focusRequester(box).onPreviewKeyEvent { e ->
+                    if (down != null && e.key == Key.DirectionDown && e.type == KeyEventType.KeyDown) {
+                        goDown()
+                        true
+                    } else {
+                        false
+                    }
+                },
             shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
             colors = ClickableSurfaceDefaults.colors(containerColor = Jc.Panel2, focusedContainerColor = Jc.Panel2, contentColor = Jc.Text, focusedContentColor = Jc.Text),
             border =
@@ -218,7 +231,7 @@ internal fun MusicSearchField(
             keyboardActions =
                 KeyboardActions(onSearch = {
                     editing = false
-                    focusManager.moveFocus(FocusDirection.Down)
+                    goDown()
                 }),
             modifier =
                 modifier
@@ -237,7 +250,7 @@ internal fun MusicSearchField(
                                 else -> null
                             }
                         if (dir != null && e.type == KeyEventType.KeyDown) {
-                            focusManager.moveFocus(dir)
+                            if (dir == FocusDirection.Down) goDown() else focusManager.moveFocus(dir)
                             true
                         } else {
                             false

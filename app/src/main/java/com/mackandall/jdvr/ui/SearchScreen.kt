@@ -15,7 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -97,6 +97,13 @@ fun SearchScreen(
     // Each guide result's handle: closing a programme's panel puts focus back on its row (else it
     // fell on the search field, and the keyboard came up).
     val rowFocus = remember { mutableMapOf<UUID, FocusRequester>() }
+    // The first result (a library poster, else music, else the guide): ▼ from the box goes there,
+    // not to whatever card is nearest below it.
+    val firstResult = remember { FocusRequester() }
+
+    fun toResults() {
+        if (!firstResult.tryFocus()) focusManager.moveFocus(FocusDirection.Down)
+    }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
 
     fun closeProgram() {
@@ -160,7 +167,7 @@ fun SearchScreen(
                 cursorBrush = SolidColor(Jc.Focus),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 // The keyboard's search key: down to the results.
-                keyboardActions = KeyboardActions(onSearch = { focusManager.moveFocus(FocusDirection.Down) }),
+                keyboardActions = KeyboardActions(onSearch = { toResults() }),
                 modifier =
                     Modifier
                         .fillMaxWidth(0.6f)
@@ -169,7 +176,7 @@ fun SearchScreen(
                         // The field keeps ▼ for its cursor; send it on to the results instead.
                         .onPreviewKeyEvent { e ->
                             if (e.type == KeyEventType.KeyDown && e.key == Key.DirectionDown) {
-                                focusManager.moveFocus(FocusDirection.Down)
+                                toResults()
                                 true
                             } else {
                                 false
@@ -204,9 +211,9 @@ fun SearchScreen(
                             item { Heading("In your libraries", lib.size) }
                             item {
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 8.dp, horizontal = 4.dp)) {
-                                    items(lib, key = { it.id }) { it ->
+                                    itemsIndexed(lib, key = { _, it -> it.id }) { i, it ->
                                         Box(Modifier.width(118.dp)) {
-                                            Poster(it, Modifier) { if (it.type == "Series") show = it else movie = it }
+                                            Poster(it, Modifier.rowEnd(i == lib.lastIndex).then(if (i == 0) Modifier.focusRequester(firstResult) else Modifier)) { if (it.type == "Series") show = it else movie = it }
                                         }
                                     }
                                 }
@@ -218,6 +225,7 @@ fun SearchScreen(
                                 r,
                                 maxSongs = 8,
                                 songModifier = Modifier.fillMaxWidth(0.85f),
+                                first = firstResult.takeIf { lib.isEmpty() },
                                 onArtist = {
                                     MusicUi.wantArtist = it
                                     onOpenMusic()
@@ -238,12 +246,15 @@ fun SearchScreen(
                         }
                         if (progs.isNotEmpty()) {
                             item { Heading("On the guide", progs.size) }
-                            items(progs, key = { it.id }) { p ->
+                            val guideFirst = lib.isEmpty() && (music?.isEmpty ?: true)
+                            itemsIndexed(progs, key = { _, it -> it.id }) { i, p ->
                                 ProgramRow(
                                     p,
                                     channels.firstOrNull { it.id == p.channelId },
                                     symbols,
-                                    Modifier.focusRequester(rowFocus.getOrPut(p.id) { FocusRequester() }),
+                                    Modifier
+                                        .focusRequester(rowFocus.getOrPut(p.id) { FocusRequester() })
+                                        .then(if (i == 0 && guideFirst) Modifier.focusRequester(firstResult) else Modifier),
                                 ) { program = p }
                             }
                         }
