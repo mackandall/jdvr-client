@@ -45,6 +45,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Border
@@ -345,6 +346,8 @@ fun HomeScreen(
             // focus back in the tiles brings the whole page back up.
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val pageHeight = maxHeight
+                val density = androidx.compose.ui.platform.LocalDensity.current
+                var headerHeight by remember { mutableStateOf(0.dp) }
                 val page = rememberScrollState()
                 // The page stays at the top unless focus is in the library rows: a focused tile's
                 // bring-into-view, or focus going off to the menu, would otherwise nudge it up and cut off the clock.
@@ -386,14 +389,30 @@ fun HomeScreen(
                         if (settled) androidx.compose.animation.core.spring() else androidx.compose.animation.core.snap(),
                         label = "musicSpace",
                     )
+                    // One row of tiles stretches down to the library rows; the music tile (its queue open
+                    // above all) would then run off the screen. It borrows from that row instead, down to
+                    // the row's height when both rows show.
+                    val borrow =
+                        if (showMusic && tileRows == 1 && !showFresh && headerHeight > 0.dp) {
+                            val rowNow = pageHeight - peek - 24.dp - headerHeight
+                            val peekTwo = if (peek > 0.dp) 132.dp else 0.dp
+                            val rowTwo = (pageHeight - peekTwo - 24.dp - headerHeight) * (if (row1) 1.2f / 2.2f else 1f / 2.2f)
+                            (musicSpace - peek + 16.dp).coerceIn(0.dp, (rowNow - rowTwo).coerceAtLeast(0.dp))
+                        } else {
+                            0.dp
+                        }
                     Column(
                         Modifier
                             .fillMaxWidth()
-                            .height(pageHeight - peek + musicSpace)
+                            .height(pageHeight - peek + musicSpace - borrow)
                             .padding(start = 28.dp, top = 16.dp, end = 28.dp, bottom = if (peek > 0.dp) 8.dp else 20.dp),
                     ) {
                         // The clock and date (and the drive's free space); the weather has a tile of its own.
-                        Row(Modifier.padding(bottom = 12.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Row(
+                            Modifier.padding(bottom = 12.dp).onSizeChanged { headerHeight = with(density) { it.height.toDp() + 12.dp } },
+                            verticalAlignment = Alignment.Bottom,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
                             Text("JDVR", color = Jc.Brand, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                             Text("Home", color = Jc.Muted, fontSize = 18.sp)
                             Box(Modifier.weight(1f))
