@@ -141,7 +141,9 @@ object MusicPlayer {
             ) {
                 index = exo?.currentMediaItemIndex ?: -1
                 problem = null
-                report(current)
+                // Paused (Next or a pick while paused): the one before ends, but the new one hasn't
+                // started; Jellyfin hears of it when it plays (onIsPlayingChanged).
+                report(current.takeIf { exo?.playWhenReady == true })
                 update()
                 keepGoing()
             }

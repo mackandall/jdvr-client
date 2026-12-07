@@ -294,7 +294,9 @@ object Music {
      * where to start in it.
      */
     suspend fun around(t: Track): Pair<List<Track>, Int> {
-        val album = t.albumId?.let { attempt { tracks(it) } }.orEmpty()
+        // A track with no album name still gets an album from Jellyfin (its folder's, e.g. "Unknown
+        // Album", shared with other artists' untagged songs): that's no album to play through.
+        val album = t.albumId?.takeUnless { t.album.isNullOrBlank() }?.let { attempt { tracks(it) } }.orEmpty()
         val at = album.indexOfFirst { it.id == t.id }
         if (album.size > 1 && at >= 0) return album to at
         val more = t.artistId?.let { attempt { byArtist(it) } }.orEmpty().filter { it.id != t.id }

@@ -107,6 +107,15 @@ object MusicUi {
 
     // Music's Search tab: what was typed, kept for coming back.
     var searchText by mutableStateOf("")
+
+    // Its results (and the words they're for), the list's place, and what was picked, so coming
+    // back from Now playing or an album lands on the same item. The pick becomes [searchBack] only
+    // when the tab is left (a picked song loads with its row still showing).
+    var searchResults: MusicResults? = null
+    var searchResultsFor = ""
+    val searchList = androidx.compose.foundation.lazy.LazyListState()
+    var searchPicked: UUID? = null
+    var searchBack by mutableStateOf<UUID?>(null)
 }
 
 /** A grid's loaded pages, kept while an album is open so Back returns to the same place. */
@@ -1070,6 +1079,9 @@ internal fun LazyListScope.musicResults(
     r: MusicResults,
     maxSongs: Int,
     songModifier: Modifier = Modifier,
+    // An item to put focus back on (coming back to these results), and what to do once it has it.
+    back: UUID? = null,
+    onBack: () -> Unit = {},
     onArtist: (Artist) -> Unit,
     onAlbum: (Album) -> Unit,
     onSong: (Track) -> Unit,
@@ -1080,7 +1092,7 @@ internal fun LazyListScope.musicResults(
         item {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(vertical = 6.dp, horizontal = 4.dp)) {
                 items(r.artists, key = { it.id }) { a ->
-                    Box(Modifier.width(112.dp)) { CoverCard(a.id, a.name, null, a.hasImage, Modifier, round = true) { onArtist(a) } }
+                    Box(Modifier.width(112.dp)) { CoverCard(a.id, a.name, null, a.hasImage, Modifier.backHere(a.id, back, onBack), round = true) { onArtist(a) } }
                 }
             }
         }
@@ -1090,7 +1102,7 @@ internal fun LazyListScope.musicResults(
         item {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(vertical = 6.dp, horizontal = 4.dp)) {
                 items(r.albums, key = { it.id }) { a ->
-                    Box(Modifier.width(112.dp)) { AlbumCard(a, Modifier) { onAlbum(a) } }
+                    Box(Modifier.width(112.dp)) { AlbumCard(a, Modifier.backHere(a.id, back, onBack)) { onAlbum(a) } }
                 }
             }
         }
@@ -1098,9 +1110,24 @@ internal fun LazyListScope.musicResults(
     if (r.songs.isNotEmpty()) {
         item { ResultHeading("Songs", r.songs.size) }
         items(r.songs.take(maxSongs), key = { "song:${it.id}" }) { t ->
-            PlayedRow(t, on = MusicPlayer.current?.id == t.id, modifier = songModifier, onHold = { onSongHold(t) }) { onSong(t) }
+            PlayedRow(t, on = MusicPlayer.current?.id == t.id, modifier = songModifier.backHere(t.id, back, onBack), onHold = { onSongHold(t) }) { onSong(t) }
         }
     }
+}
+
+/** Focus on this item when it's the one to come back to ([back]). */
+@Composable
+private fun Modifier.backHere(
+    id: UUID,
+    back: UUID?,
+    onBack: () -> Unit,
+): Modifier {
+    // Always on (adding it only when needed, then taking it off, rebuilt the row and lost focus).
+    val me = remember { FocusRequester() }
+    LaunchedEffect(back) {
+        if (back == id && me.focusSoon()) onBack()
+    }
+    return focusRequester(me)
 }
 
 @Composable
@@ -1155,21 +1182,35 @@ private fun MusicSearchTab(
     onOpenArtist: (Artist) -> Unit,
     onNowPlaying: () -> Unit,
 ) {
-    var results by remember { mutableStateOf<MusicResults?>(null) }
+    val text = MusicUi.searchText
+    var results by remember { mutableStateOf(MusicUi.searchResults.takeIf { MusicUi.searchResultsFor == text.trim() }) }
     var searching by remember { mutableStateOf(false) }
     var menuFor by remember { mutableStateOf<Track?>(null) }
     var note by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
-    val text = MusicUi.searchText
+    DisposableEffect(Unit) {
+        onDispose {
+            MusicUi.searchBack = MusicUi.searchPicked
+            MusicUi.searchPicked = null
+        }
+    }
     LaunchedEffect(text) {
         val q = text.trim()
         if (q.length < 2) {
             results = null
             return@LaunchedEffect
         }
+        // Back from Now playing or an album: the same results, no new search.
+        if (results != null && MusicUi.searchResultsFor == q) return@LaunchedEffect
         delay(400)
         searching = true
+        // New results: nothing to come back to in them (focus stays where the typing is).
+        MusicUi.searchPicked = null
+        MusicUi.searchBack = null
         results = attempt { Music.search(q) } ?: MusicResults(emptyList(), emptyList(), emptyList())
+        MusicUi.searchResults = results
+        MusicUi.searchResultsFor = q
+        MusicUi.searchList.scrollToItem(0)
         searching = false
     }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1189,13 +1230,22 @@ private fun MusicSearchTab(
         }
         val r = results
         if (r != null && !r.isEmpty) {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(bottom = 90.dp)) {
+            LazyColumn(state = MusicUi.searchList, verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(bottom = 90.dp)) {
                 musicResults(
                     r,
                     maxSongs = 40,
-                    onArtist = onOpenArtist,
-                    onAlbum = onOpenAlbum,
+                    back = MusicUi.searchBack,
+                    onBack = { MusicUi.searchBack = null },
+                    onArtist = {
+                        MusicUi.searchPicked = it.id
+                        onOpenArtist(it)
+                    },
+                    onAlbum = {
+                        MusicUi.searchPicked = it.id
+                        onOpenAlbum(it)
+                    },
                     onSong = { t ->
+                        MusicUi.searchPicked = t.id
                         scope.launch {
                             playFromSearch(t)
                             onNowPlaying()

@@ -20,6 +20,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -27,6 +28,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -45,6 +48,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.common.Player
+import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.Surface
@@ -161,7 +165,11 @@ private fun ControlButton(
     }
 }
 
-/** A search box for the TV: ▼ goes on to the results (the field would keep it for its cursor). */
+/**
+ * Music's search box. Like the app's other text boxes it takes typing only after OK (then the
+ * on-screen keyboard opens), so moving onto it or past it, between the tabs and the results,
+ * doesn't pop the keyboard up. ▲▼, Back or the keyboard's Search end typing.
+ */
 @Composable
 internal fun MusicSearchField(
     text: String,
@@ -170,31 +178,83 @@ internal fun MusicSearchField(
     onChange: (String) -> Unit,
 ) {
     val focusManager = LocalFocusManager.current
-    var focused by remember { mutableStateOf(false) }
-    BasicTextField(
-        value = text,
-        onValueChange = onChange,
-        singleLine = true,
-        textStyle = TextStyle(color = Jc.Text, fontSize = 18.sp),
-        cursorBrush = SolidColor(Jc.Focus),
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        keyboardActions = KeyboardActions(onSearch = { focusManager.moveFocus(FocusDirection.Down) }),
-        modifier =
-            modifier
-                .onFocusChanged { focused = it.isFocused }
-                .onPreviewKeyEvent { e ->
-                    if (e.type == KeyEventType.KeyDown && e.key == Key.DirectionDown) {
-                        focusManager.moveFocus(FocusDirection.Down)
-                        true
-                    } else {
-                        false
-                    }
-                }.border(BorderStroke(2.dp, if (focused) Jc.Focus else Jc.Line), RoundedCornerShape(10.dp))
-                .background(Jc.Panel2, RoundedCornerShape(10.dp))
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-        decorationBox = { inner ->
-            if (text.isEmpty()) Text(hint, color = Jc.Muted, fontSize = 18.sp)
-            inner()
-        },
-    )
+    var editing by remember { mutableStateOf(false) }
+    // Typing ends when the field loses focus, but only once it has had it.
+    var hadFocus by remember { mutableStateOf(false) }
+    val field = remember { FocusRequester() }
+    val box = remember { FocusRequester() }
+    if (!editing) {
+        Surface(
+            onClick = {
+                hadFocus = false
+                editing = true
+            },
+            modifier = modifier.focusRequester(box),
+            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
+            colors = ClickableSurfaceDefaults.colors(containerColor = Jc.Panel2, focusedContainerColor = Jc.Panel2, contentColor = Jc.Text, focusedContentColor = Jc.Text),
+            border =
+                ClickableSurfaceDefaults.border(
+                    border = Border(BorderStroke(2.dp, Jc.Line)),
+                    focusedBorder = Border(BorderStroke(2.dp, Jc.Focus)),
+                ),
+            scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+        ) {
+            Text(
+                text.ifEmpty { hint },
+                color = if (text.isEmpty()) Jc.Muted else Jc.Text,
+                fontSize = 18.sp,
+                maxLines = 1,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            )
+        }
+    } else {
+        BasicTextField(
+            value = text,
+            onValueChange = onChange,
+            singleLine = true,
+            textStyle = TextStyle(color = Jc.Text, fontSize = 18.sp),
+            cursorBrush = SolidColor(Jc.Focus),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions =
+                KeyboardActions(onSearch = {
+                    editing = false
+                    focusManager.moveFocus(FocusDirection.Down)
+                }),
+            modifier =
+                modifier
+                    .focusRequester(field)
+                    .onFocusChanged {
+                        if (it.isFocused) {
+                            hadFocus = true
+                        } else if (hadFocus) {
+                            editing = false
+                        }
+                    }.onPreviewKeyEvent { e ->
+                        val dir =
+                            when (e.key) {
+                                Key.DirectionDown -> FocusDirection.Down
+                                Key.DirectionUp -> FocusDirection.Up
+                                else -> null
+                            }
+                        if (dir != null && e.type == KeyEventType.KeyDown) {
+                            focusManager.moveFocus(dir)
+                            true
+                        } else {
+                            false
+                        }
+                    }.border(BorderStroke(2.dp, Jc.Focus), RoundedCornerShape(10.dp))
+                    .background(Jc.Panel2, RoundedCornerShape(10.dp))
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+            decorationBox = { inner ->
+                if (text.isEmpty()) Text(hint, color = Jc.Muted, fontSize = 18.sp)
+                inner()
+            },
+        )
+        LaunchedEffect(Unit) { field.focusSoon() }
+        // Back with the keyboard already down: stop typing, focus stays on the box.
+        androidx.activity.compose.BackHandler {
+            editing = false
+            box.tryFocus()
+        }
+    }
 }
