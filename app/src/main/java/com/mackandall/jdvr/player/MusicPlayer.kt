@@ -402,11 +402,14 @@ object MusicPlayer {
     /** Stops and forgets the queue (Exit on Home's tile, the last track ending, signing out, switching server). */
     fun clear() {
         report(null)
+        // The queue goes first: emptying the player moves it to item 0, and with the old queue still
+        // here that read as its first track starting (Jellyfin heard it played, so it topped Recently played).
+        queue = emptyList()
+        index = -1
         exo?.run {
             stop()
             clearMediaItems()
         }
-        queue = emptyList()
         index = -1
         playing = false
         stopped = false
