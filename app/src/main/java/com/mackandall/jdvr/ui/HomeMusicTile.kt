@@ -40,7 +40,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -436,7 +438,9 @@ private fun SongBar(
     }
 }
 
-private enum class TileIcon { Previous, Play, Pause, Next, Stop, List, Exit }
+// Home's tile and Music's Now playing. Back and Forward are the circular arrows of the 10 s / 30 s
+// skips (their number goes on top), Repeat the loop (Now playing writes a 1 on it for one track).
+internal enum class TileIcon { Previous, Play, Pause, Next, Stop, List, Exit, Shuffle, Back, Forward, Repeat }
 
 @Composable
 private fun TileIconButton(
@@ -467,7 +471,7 @@ private fun TileIconButton(
     }
 }
 
-private fun DrawScope.drawTileIcon(
+internal fun DrawScope.drawTileIcon(
     icon: TileIcon,
     c: Color,
 ) {
@@ -509,6 +513,55 @@ private fun DrawScope.drawTileIcon(
             val stroke = h * 0.15f
             drawLine(c, Offset(w * 0.12f, h * 0.12f), Offset(w * 0.88f, h * 0.88f), stroke, StrokeCap.Round)
             drawLine(c, Offset(w * 0.88f, h * 0.12f), Offset(w * 0.12f, h * 0.88f), stroke, StrokeCap.Round)
+        }
+        TileIcon.Shuffle -> {
+            val st = Stroke(h * 0.1f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            fun line(vararg p: Pair<Float, Float>) =
+                drawPath(
+                    Path().apply {
+                        moveTo(p[0].first * w, p[0].second * h)
+                        p.drop(1).forEach { lineTo(it.first * w, it.second * h) }
+                    },
+                    c,
+                    style = st,
+                )
+            line(0.02f to 0.22f, 0.28f to 0.22f, 0.72f to 0.78f, 0.95f to 0.78f)
+            line(0.02f to 0.78f, 0.28f to 0.78f, 0.72f to 0.22f, 0.95f to 0.22f)
+            line(0.8f to 0.08f, 0.96f to 0.22f, 0.8f to 0.36f)
+            line(0.8f to 0.64f, 0.96f to 0.78f, 0.8f to 0.92f)
+        }
+        TileIcon.Back, TileIcon.Forward -> {
+            val back = icon == TileIcon.Back
+            val st = Stroke(h * 0.09f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            // Most of a circle, open at the top on the arrow's side, with the arrowhead there.
+            drawArc(c, if (back) -60f else -120f, if (back) -280f else 280f, false, Offset(w * 0.04f, h * 0.04f), Size(w * 0.92f, h * 0.92f), style = st)
+            val tipX = if (back) w * 0.27f else w * 0.73f
+            val dir = if (back) 1f else -1f
+            drawPath(
+                Path().apply {
+                    moveTo(tipX + dir * w * 0.2f, h * 0.02f)
+                    lineTo(tipX - dir * w * 0.02f, h * 0.1f)
+                    lineTo(tipX + dir * w * 0.14f, h * 0.28f)
+                },
+                c,
+                style = st,
+            )
+        }
+        TileIcon.Repeat -> {
+            val st = Stroke(h * 0.1f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            fun line(vararg p: Pair<Float, Float>) =
+                drawPath(
+                    Path().apply {
+                        moveTo(p[0].first * w, p[0].second * h)
+                        p.drop(1).forEach { lineTo(it.first * w, it.second * h) }
+                    },
+                    c,
+                    style = st,
+                )
+            line(0.08f to 0.55f, 0.08f to 0.28f, 0.88f to 0.28f)
+            line(0.74f to 0.12f, 0.9f to 0.28f, 0.74f to 0.44f)
+            line(0.92f to 0.45f, 0.92f to 0.72f, 0.12f to 0.72f)
+            line(0.26f to 0.56f, 0.1f to 0.72f, 0.26f to 0.88f)
         }
     }
 }

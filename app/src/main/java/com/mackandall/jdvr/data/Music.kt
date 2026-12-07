@@ -37,6 +37,16 @@ data class Artist(
     val hasImage: Boolean,
 )
 
+/** What a search found in the music: album artists, albums (by name, then by those artists) and songs. */
+data class MusicResults(
+    val artists: List<Artist>,
+    val albums: List<Album>,
+    val songs: List<Track>,
+) {
+    val isEmpty get() = artists.isEmpty() && albums.isEmpty() && songs.isEmpty()
+    val count get() = artists.size + albums.size + songs.size
+}
+
 data class Genre(
     val id: UUID,
     val name: String,
@@ -347,6 +357,81 @@ object Music {
                 ).content.items
                 .map { it.toTrack() }
         }
+
+    /**
+     * Music for [term]: album artists and songs whose names match, and albums whose names match
+     * followed by the albums of the first artists found (those with a picture first) (Jellyfin matches names only, so "marley"
+     * alone wouldn't bring up Legend).
+     */
+    suspend fun search(term: String): MusicResults =
+        io {
+            val artists =
+                api.artistsApi
+                    .getAlbumArtists(
+                        userId = Jdvr.userId,
+                        parentId = parent,
+                        searchTerm = term,
+                        limit = 24,
+                        imageTypeLimit = 1,
+                        enableUserData = false,
+                    ).content.items
+                    .map { Artist(it.id, it.name ?: "", it.imageTags?.containsKey(ImageType.PRIMARY) == true) }
+                    // Jellyfin's matches come in no useful order: the real artists (with a picture)
+                    // first, shorter names before "X feat. Y" ones.
+                    .sortedWith(compareBy({ !it.hasImage }, { it.name.length }))
+            val named =
+                api.itemsApi
+                    .getItems(
+                        userId = Jdvr.userId,
+                        parentId = parent,
+                        recursive = true,
+                        searchTerm = term,
+                        includeItemTypes = listOf(BaseItemKind.MUSIC_ALBUM),
+                        limit = 30,
+                        imageTypeLimit = 1,
+                        enableUserData = false,
+                    ).content.items
+                    .map { it.toAlbum() }
+            val byArtists =
+                if (artists.isEmpty() || named.size >= 30) {
+                    emptyList()
+                } else {
+                    api.itemsApi
+                        .getItems(
+                            userId = Jdvr.userId,
+                            parentId = parent,
+                            recursive = true,
+                            includeItemTypes = listOf(BaseItemKind.MUSIC_ALBUM),
+                            albumArtistIds = artists.take(8).map { it.id },
+                            sortBy = listOf(ItemSortBy.PRODUCTION_YEAR, ItemSortBy.SORT_NAME),
+                            limit = 30,
+                            imageTypeLimit = 1,
+                            enableUserData = false,
+                        ).content.items
+                        .map { it.toAlbum() }
+                }
+            val songs =
+                api.itemsApi
+                    .getItems(
+                        userId = Jdvr.userId,
+                        parentId = parent,
+                        recursive = true,
+                        searchTerm = term,
+                        includeItemTypes = listOf(BaseItemKind.AUDIO),
+                        limit = 40,
+                        imageTypeLimit = 1,
+                        enableUserData = false,
+                    ).content.items
+                    .map { it.toTrack() }
+            // The artists' own albums first: name matches include compilations that only mention them.
+            MusicResults(artists, (byArtists + named).distinctBy { it.id }.take(30), songs)
+        }
+
+    /** An artist's wide picture (fanart), as Jellyfin's artist metadata has it; missing ones fail to load. */
+    fun backdropUrl(id: UUID): String = api.imageApi.getItemImageUrl(id, ImageType.BACKDROP, maxWidth = 1280)
+
+    /** An artist's name logo (a transparent picture of the name). */
+    fun logoUrl(id: UUID): String = api.imageApi.getItemImageUrl(id, ImageType.LOGO, maxWidth = 600)
 
     fun coverUrl(
         id: UUID,

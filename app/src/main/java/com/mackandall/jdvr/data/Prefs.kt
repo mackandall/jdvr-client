@@ -603,6 +603,15 @@ class Prefs(
         p.edit().putInt("musicQueueClose", v).apply()
     }
 
+    /** Behind Music's album, artist and Now playing pages: the artist's fanart ("fanart"), the cover blurred ("cover"), or nothing ("off"). */
+    var musicBackgrounds by mutableStateOf(p.getString("musicBackgrounds", "fanart") ?: "fanart")
+        private set
+
+    fun changeMusicBackgrounds(v: String) {
+        musicBackgrounds = v
+        p.edit().putString("musicBackgrounds", v).apply()
+    }
+
     /** A track picked in Music's Recently played plays its album from there ("album"), or the list from there ("list"). */
     var musicPickPlays by mutableStateOf(p.getString("musicPickPlays", "album") ?: "album")
         private set

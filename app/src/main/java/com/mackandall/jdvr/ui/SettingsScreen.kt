@@ -597,6 +597,12 @@ fun SettingsScreen(
             if (com.mackandall.jdvr.data.Music.available) {
                 SubSection("Music")
                 Options(
+                    label = "Music backgrounds",
+                    help = "Behind an album, an artist and Now playing: the artist's picture from Jellyfin (fanart, faded in at the top right; their name logo on their page), else the cover blurred. Blurred cover only, or Off for the plain page.",
+                    options = listOf(Opt("fanart", "Artist fanart"), Opt("cover", "Blurred cover only"), Opt("off", "Off")),
+                    selected = prefs.musicBackgrounds,
+                ) { prefs.changeMusicBackgrounds(it) }
+                Options(
                     label = "Recently played: a track picked plays",
                     help = "OK on a track in Music's Recently played: its album from that track (a single: then more by the same artist), or the Recently played list from that track down. Play all and Shuffle always play the list.",
                     options = listOf(Opt("album", "Its album"), Opt("list", "The list from there")),

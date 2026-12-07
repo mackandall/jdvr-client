@@ -77,8 +77,12 @@ fun SearchScreen(
     refresh: Int,
     onPlayChannel: (UUID) -> Unit,
     onPlay: (PlayRecording) -> Unit,
+    // A music result picked: Music opens (on the album, the artist or Now playing).
+    onOpenMusic: () -> Unit = {},
 ) {
     var text by remember { mutableStateOf(LastSearch.text) }
+    var music by remember { mutableStateOf<com.mackandall.jdvr.data.MusicResults?>(null) }
+    var songMenu by remember { mutableStateOf<com.mackandall.jdvr.data.Track?>(null) }
     var library by remember { mutableStateOf<List<LibItem>?>(null) }
     var guide by remember { mutableStateOf<List<Program>?>(null) }
     var reload by remember { mutableStateOf(0) }
@@ -116,10 +120,13 @@ fun SearchScreen(
         if (q.length < 2) {
             library = null
             guide = null
+            music = null
             return@LaunchedEffect
         }
         delay(400)
         library = attempt { Jdvr.backend.searchLibrary(q) } ?: emptyList()
+        // Music too, on a server with a music library (the guide after it, as it's the slowest).
+        music = if (com.mackandall.jdvr.data.Music.available) attempt { com.mackandall.jdvr.data.Music.search(q) } else null
         guide = attempt { Jdvr.backend.searchGuide(q) } ?: emptyList()
     }
     LaunchedEffect(note) {
@@ -171,7 +178,7 @@ fun SearchScreen(
                         .background(Jc.Panel2, RoundedCornerShape(10.dp))
                         .padding(horizontal = 14.dp, vertical = 12.dp),
                 decorationBox = { inner ->
-                    if (text.isEmpty()) Text("A movie, show or programme name", color = Jc.Muted, fontSize = 18.sp)
+                    if (text.isEmpty()) Text(if (com.mackandall.jdvr.data.Music.available) "A movie, show, programme, artist or song" else "A movie, show or programme name", color = Jc.Muted, fontSize = 18.sp)
                     inner()
                 },
             )
@@ -187,7 +194,7 @@ fun SearchScreen(
                     Text("Searching…", color = Jc.Muted, fontSize = 15.sp)
                 }
 
-                lib.isEmpty() && progs.isEmpty() -> {
+                lib.isEmpty() && progs.isEmpty() && (music?.isEmpty ?: true) -> {
                     Text("Nothing found for \"${text.trim()}\".", color = Jc.Muted, fontSize = 15.sp)
                 }
 
@@ -205,6 +212,30 @@ fun SearchScreen(
                                 }
                             }
                         }
+                        music?.takeIf { !it.isEmpty }?.let { r ->
+                            item { Heading("Music", r.count) }
+                            musicResults(
+                                r,
+                                maxSongs = 8,
+                                songModifier = Modifier.fillMaxWidth(0.85f),
+                                onArtist = {
+                                    MusicUi.wantArtist = it
+                                    onOpenMusic()
+                                },
+                                onAlbum = {
+                                    MusicUi.wantAlbum = it
+                                    onOpenMusic()
+                                },
+                                onSong = { t ->
+                                    scope.launch {
+                                        playFromSearch(t)
+                                        MusicUi.wantNowPlaying = true
+                                        onOpenMusic()
+                                    }
+                                },
+                                onSongHold = { songMenu = it },
+                            )
+                        }
                         if (progs.isNotEmpty()) {
                             item { Heading("On the guide", progs.size) }
                             items(progs, key = { it.id }) { p ->
@@ -219,6 +250,12 @@ fun SearchScreen(
                     }
                 }
             }
+        }
+        songMenu?.let { t ->
+            SongMenu(t, onOpenAlbum = {
+                MusicUi.wantAlbum = it
+                onOpenMusic()
+            }, onNote = { note = it }, onDismiss = { songMenu = null })
         }
         // A programme's actions, over the right of the results.
         program?.let { p ->

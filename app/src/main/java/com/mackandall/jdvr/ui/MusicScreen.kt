@@ -18,11 +18,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -53,12 +56,14 @@ import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
+import coil3.imageLoader
 import com.mackandall.jdvr.data.Album
 import com.mackandall.jdvr.data.Artist
 import com.mackandall.jdvr.data.Genre
 import com.mackandall.jdvr.data.Jdvr
 import com.mackandall.jdvr.data.Music
 import com.mackandall.jdvr.data.MusicPage
+import com.mackandall.jdvr.data.MusicResults
 import com.mackandall.jdvr.data.Track
 import com.mackandall.jdvr.data.attempt
 import com.mackandall.jdvr.player.MusicPlayer
@@ -77,6 +82,7 @@ private enum class MusicTab(
     Albums("Albums"),
     Artists("Artists"),
     Genres("Genres"),
+    Search("Search"),
 }
 
 /** Whether Now playing is on screen (the mini player stays out of its way). */
@@ -94,6 +100,13 @@ object MusicUi {
 
     // Home tile's queue is open (List): Home makes room for it under the tile.
     var homeQueueOpen by mutableStateOf(false)
+
+    // Search (the main one) picked an album or artist: Music opens on its page.
+    var wantAlbum by mutableStateOf<Album?>(null)
+    var wantArtist by mutableStateOf<Artist?>(null)
+
+    // Music's Search tab: what was typed, kept for coming back.
+    var searchText by mutableStateOf("")
 }
 
 /** A grid's loaded pages, kept while an album is open so Back returns to the same place. */
@@ -161,6 +174,22 @@ fun MusicScreen(entry: FocusRequester) {
         MusicUi.nowPlayingOpen = nowPlaying
         onDispose { MusicUi.nowPlayingOpen = false }
     }
+    LaunchedEffect(MusicUi.wantAlbum, MusicUi.wantArtist) {
+        MusicUi.wantAlbum?.let {
+            nowPlaying = false
+            artist = null
+            genre = null
+            album = it
+            MusicUi.wantAlbum = null
+        }
+        MusicUi.wantArtist?.let {
+            nowPlaying = false
+            album = null
+            genre = null
+            artist = it
+            MusicUi.wantArtist = null
+        }
+    }
     LaunchedEffect(MusicUi.wantNowPlaying) {
         if (MusicUi.wantNowPlaying) {
             album = null
@@ -203,6 +232,7 @@ fun MusicScreen(entry: FocusRequester) {
             AlbumsPage(
                 title = ar.name,
                 subtitle = "Albums",
+                artist = ar,
                 load = { Music.albumsBy(ar.id) },
                 shuffle = { Music.shuffled(artistId = ar.id) },
                 onOpen = { album = it },
@@ -263,6 +293,7 @@ fun MusicScreen(entry: FocusRequester) {
                 LaunchedEffect(Unit) { if (genres == null) genres = attempt { Music.genres() } ?: emptyList() }
                 GenreGrid(genres, restore) { genre = it }
             }
+            MusicTab.Search -> MusicSearchTab(onOpenAlbum = { album = it }, onOpenArtist = { artist = it }, onNowPlaying = { nowPlaying = true })
         }
     }
 }
@@ -663,6 +694,12 @@ private fun AlbumPage(
     val list = tracks.orEmpty()
     val discs = list.mapNotNull { it.disc }.distinct().size > 1
 
+    val fill = musicRowFill
+    Box(Modifier.fillMaxSize()) {
+    // "Various Artists" (and "Various", "VA") has a stock picture of headphones: a compilation gets
+    // its own cover, blurred.
+    val various = album.artist?.trim()?.lowercase()?.let { it.startsWith("various") || it == "va" } == true
+    MusicBackdrop(album.id, album.artistId.takeUnless { various }, album.id.takeIf { album.hasCover })
     Row(Modifier.fillMaxSize().padding(start = 40.dp, top = 32.dp, end = 32.dp), horizontalArrangement = Arrangement.spacedBy(36.dp)) {
         Column(Modifier.width(320.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Cover(album.id, album.hasCover, Modifier.size(320.dp).background(Jc.Panel2, RoundedCornerShape(12.dp)), 640)
@@ -718,6 +755,7 @@ private fun AlbumPage(
                                 track = t,
                                 showArtist = t.artist != null && t.artist != album.artist,
                                 on = MusicPlayer.current?.id == t.id,
+                                fill = fill,
                                 modifier = Modifier.focusRequester(me),
                                 onHold = { menuFor = i },
                             ) {
@@ -729,6 +767,7 @@ private fun AlbumPage(
                 }
             }
         }
+    }
     }
     menuFor?.let { i ->
         val t = list.getOrNull(i) ?: return@let
@@ -766,6 +805,8 @@ private fun TrackRow(
     showArtist: Boolean,
     on: Boolean,
     modifier: Modifier = Modifier,
+    // Over a background picture: see-through dark rows.
+    fill: Color = Color.Transparent,
     onHold: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
@@ -774,7 +815,7 @@ private fun TrackRow(
         onLongClick = onHold,
         modifier = modifier.fillMaxWidth().then(onHold?.let { Modifier.onMenuKey(it) } ?: Modifier),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
-        colors = ClickableSurfaceDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = Jc.FocusFill),
+        colors = ClickableSurfaceDefaults.colors(containerColor = fill, focusedContainerColor = Jc.FocusFill),
         border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(2.dp, Jc.Focus))),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.01f),
     ) {
@@ -794,6 +835,8 @@ private fun TrackRow(
 private fun AlbumsPage(
     title: String,
     subtitle: String,
+    // An artist's page: their fanart behind and their name logo for the title.
+    artist: Artist? = null,
     load: suspend () -> List<Album>,
     shuffle: suspend () -> List<Track>,
     onOpen: (Album) -> Unit,
@@ -806,11 +849,31 @@ private fun AlbumsPage(
     LaunchedEffect(title) { albums = attempt { load() } ?: emptyList() }
     val shuffleReq = remember { FocusRequester() }
     LaunchedEffect(albums != null) { if (albums != null && restore == null) shuffleReq.tryFocus() }
+    // The artist's name logo, shown in place of the title once it has loaded (most artists have none).
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var logoOk by remember(artist?.id) { mutableStateOf(false) }
+    val logo = artist?.let { Music.logoUrl(it.id) }
+    LaunchedEffect(logo) {
+        if (logo != null && Jdvr.prefs.musicBackgrounds == "fanart") {
+            val r = context.imageLoader.execute(coil3.request.ImageRequest.Builder(context).data(logo).build())
+            logoOk = r is coil3.request.SuccessResult
+        }
+    }
+    Box(Modifier.fillMaxSize()) {
+    if (artist != null) {
+        // Their photo blurred when there's no fanart, else the first album's cover.
+        val cover = if (artist.hasImage) artist.id else albums?.firstOrNull { it.hasCover }?.id
+        MusicBackdrop(artist.id, artist.id, cover)
+    }
     Column(Modifier.fillMaxSize().padding(start = 28.dp, top = 20.dp, end = 28.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Column(Modifier.weight(1f)) {
-                Text(subtitle.uppercase(), color = Jc.Muted, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp)
-                Text(title, color = Jc.Title, fontSize = 26.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(if (artist != null) "ARTIST" else subtitle.uppercase(), color = Jc.Muted, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp)
+                if (logoOk && logo != null) {
+                    AsyncImage(model = logo, contentDescription = title, contentScale = ContentScale.Fit, alignment = Alignment.CenterStart, modifier = Modifier.padding(top = 4.dp).height(96.dp).width(420.dp))
+                } else {
+                    Text(title, color = Jc.Title, fontSize = 26.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
             note?.let { Text(it, color = Jc.Muted, fontSize = 15.sp) }
             Button("Shuffle", primary = true, modifier = Modifier.focusRequester(shuffleReq)) {
@@ -851,6 +914,7 @@ private fun AlbumsPage(
             }
         }
     }
+    }
 }
 
 /** Now playing: the cover, the track and where it is, the controls, and the queue beside them. */
@@ -868,9 +932,13 @@ private fun NowPlaying(onOpenAlbum: (Album) -> Unit) {
         }
         return
     }
+    val fill = musicRowFill
+    Box(Modifier.fillMaxSize()) {
+    // The artist playing (a compilation's own singer); the picture changes with them, not every track.
+    MusicBackdrop(t.artistId ?: t.albumId, t.artistId, t.coverId)
     Row(Modifier.fillMaxSize().padding(start = 48.dp, top = 32.dp, end = 32.dp, bottom = 20.dp), horizontalArrangement = Arrangement.spacedBy(40.dp)) {
-        Column(Modifier.width(470.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-            Cover(t.coverId, t.coverId != null, Modifier.size(260.dp).background(Jc.Panel2, RoundedCornerShape(14.dp)), 600)
+        Column(Modifier.width(500.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Cover(t.coverId, t.coverId != null, Modifier.size(228.dp).background(Jc.Panel2, RoundedCornerShape(14.dp)), 600)
             Text(t.name, color = Jc.Title, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(listOfNotNull(t.artist, t.album).joinToString(" · "), color = Jc.Text, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val f = if (MusicPlayer.durationMs > 0) (MusicPlayer.positionMs.toFloat() / MusicPlayer.durationMs).coerceIn(0f, 1f) else 0f
@@ -882,13 +950,7 @@ private fun NowPlaying(onOpenAlbum: (Album) -> Unit) {
                 Box(Modifier.weight(1f))
                 Text(if (MusicPlayer.buffering) "Loading…" else trackTime(MusicPlayer.durationMs), color = Jc.Muted, fontSize = 14.sp)
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Button("Previous") { MusicPlayer.previous() }
-                Button("−10 s") { MusicPlayer.seekBy(-10_000) }
-                Button(if (MusicPlayer.playing) "Pause" else "Play", primary = true, modifier = Modifier.focusRequester(playReq)) { MusicPlayer.toggle() }
-                Button("+30 s") { MusicPlayer.seekBy(30_000) }
-                Button("Next") { MusicPlayer.next() }
-            }
+            PlayerControls(Modifier.focusRequester(playReq))
             MusicPlayer.problem?.let { Text(it, color = Jc.Amber, fontSize = 15.sp) }
             val albumId = t.albumId
             if (albumId != null && t.album != null) {
@@ -915,12 +977,14 @@ private fun NowPlaying(onOpenAlbum: (Album) -> Unit) {
                         track = it,
                         showArtist = true,
                         on = j == i,
+                        fill = fill,
                         modifier = Modifier.focusRequester(me),
                         onHold = { menuFor = j },
                     ) { MusicPlayer.jumpTo(j) }
                 }
             }
         }
+    }
     }
     menuFor?.let { j ->
         val it = MusicPlayer.queue.getOrNull(j) ?: return@let
@@ -996,4 +1060,151 @@ fun MiniPlayer(modifier: Modifier = Modifier) {
         }
         Text(if (MusicPlayer.playing) "❚❚" else "▶", color = Jc.Text, fontSize = 16.sp, modifier = Modifier.padding(horizontal = 6.dp))
     }
+}
+
+/**
+ * A music search's results, as rows of a list (Music's Search tab, and the main Search under the
+ * movies and shows): album artists and albums in rows of covers, then songs.
+ */
+internal fun LazyListScope.musicResults(
+    r: MusicResults,
+    maxSongs: Int,
+    songModifier: Modifier = Modifier,
+    onArtist: (Artist) -> Unit,
+    onAlbum: (Album) -> Unit,
+    onSong: (Track) -> Unit,
+    onSongHold: (Track) -> Unit,
+) {
+    if (r.artists.isNotEmpty()) {
+        item { ResultHeading("Artists", r.artists.size) }
+        item {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(vertical = 6.dp, horizontal = 4.dp)) {
+                items(r.artists, key = { it.id }) { a ->
+                    Box(Modifier.width(112.dp)) { CoverCard(a.id, a.name, null, a.hasImage, Modifier, round = true) { onArtist(a) } }
+                }
+            }
+        }
+    }
+    if (r.albums.isNotEmpty()) {
+        item { ResultHeading("Albums", r.albums.size) }
+        item {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(vertical = 6.dp, horizontal = 4.dp)) {
+                items(r.albums, key = { it.id }) { a ->
+                    Box(Modifier.width(112.dp)) { AlbumCard(a, Modifier) { onAlbum(a) } }
+                }
+            }
+        }
+    }
+    if (r.songs.isNotEmpty()) {
+        item { ResultHeading("Songs", r.songs.size) }
+        items(r.songs.take(maxSongs), key = { "song:${it.id}" }) { t ->
+            PlayedRow(t, on = MusicPlayer.current?.id == t.id, modifier = songModifier, onHold = { onSongHold(t) }) { onSong(t) }
+        }
+    }
+}
+
+@Composable
+private fun ResultHeading(
+    title: String,
+    count: Int,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
+        Text(title, color = Jc.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        Text("$count", color = Jc.Muted, fontSize = 13.sp)
+    }
+}
+
+/** A song picked from search results: its album from that song (a single: more by the artist). */
+internal suspend fun playFromSearch(t: Track) {
+    val (tracks, at) = Music.around(t)
+    MusicPlayer.play(tracks, at)
+}
+
+/** Holding OK on a song in search results: Play next, Add to queue, Go to album. */
+@Composable
+internal fun SongMenu(
+    t: Track,
+    onOpenAlbum: (Album) -> Unit,
+    onNote: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    MusicMenu(
+        title = t.name,
+        choices =
+            listOfNotNull(
+                "Play next" to {
+                    val was = MusicPlayer.active
+                    MusicPlayer.playNext(listOf(t))
+                    onNote(if (was) "${t.name} plays next." else "Playing ${t.name}.")
+                },
+                "Add to queue" to {
+                    val was = MusicPlayer.active
+                    MusicPlayer.addToQueue(listOf(t))
+                    onNote(if (was) "Added ${t.name} to the queue." else "Playing ${t.name}.")
+                },
+                t.albumId?.let { id -> "Go to album" to { onOpenAlbum(Album(id, t.album.orEmpty(), t.artist, null, null, true)) } },
+            ),
+        onDismiss = onDismiss,
+    )
+}
+
+/** Music's Search tab: music only (artists, albums, songs), so a song never comes back mixed with a movie. */
+@Composable
+private fun MusicSearchTab(
+    onOpenAlbum: (Album) -> Unit,
+    onOpenArtist: (Artist) -> Unit,
+    onNowPlaying: () -> Unit,
+) {
+    var results by remember { mutableStateOf<MusicResults?>(null) }
+    var searching by remember { mutableStateOf(false) }
+    var menuFor by remember { mutableStateOf<Track?>(null) }
+    var note by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val text = MusicUi.searchText
+    LaunchedEffect(text) {
+        val q = text.trim()
+        if (q.length < 2) {
+            results = null
+            return@LaunchedEffect
+        }
+        delay(400)
+        searching = true
+        results = attempt { Music.search(q) } ?: MusicResults(emptyList(), emptyList(), emptyList())
+        searching = false
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            MusicSearchField(text, "An artist, album or song", Modifier.width(560.dp)) { MusicUi.searchText = it }
+            val r = results
+            Text(
+                note ?: when {
+                    text.trim().length < 2 -> "Type at least two letters."
+                    searching || r == null -> "Searching…"
+                    r.isEmpty -> "Nothing in the music for \"${text.trim()}\"."
+                    else -> ""
+                },
+                color = if (note != null) Jc.Green else Jc.Muted,
+                fontSize = 15.sp,
+            )
+        }
+        val r = results
+        if (r != null && !r.isEmpty) {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(bottom = 90.dp)) {
+                musicResults(
+                    r,
+                    maxSongs = 40,
+                    onArtist = onOpenArtist,
+                    onAlbum = onOpenAlbum,
+                    onSong = { t ->
+                        scope.launch {
+                            playFromSearch(t)
+                            onNowPlaying()
+                        }
+                    },
+                    onSongHold = { menuFor = it },
+                )
+            }
+        }
+    }
+    menuFor?.let { t -> SongMenu(t, onOpenAlbum, onNote = { note = it }, onDismiss = { menuFor = null }) }
 }

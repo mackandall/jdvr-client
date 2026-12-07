@@ -100,6 +100,7 @@ object MusicPlayer {
             .build()
             .also {
                 exo = it
+                it.repeatMode = repeat
                 it.addListener(listener)
             }
 
@@ -227,11 +228,56 @@ object MusicPlayer {
         connect()
         problem = null
         failures = 0
+        shuffleOn = false
         queue = tracks
         p.setMediaItems(tracks.map { itemOf(it) }, start.coerceIn(0, tracks.lastIndex), 0L)
         index = start.coerceIn(0, tracks.lastIndex)
         p.prepare()
         p.play()
+        keepGoing()
+    }
+
+    /** Shuffle (Now playing): the tracks after the one playing are in random order; off puts them back. */
+    var shuffleOn by mutableStateOf(false)
+        private set
+
+    /** Repeat (Now playing): Player.REPEAT_MODE_OFF, _ALL (the queue) or _ONE (this track). */
+    var repeat by mutableIntStateOf(Player.REPEAT_MODE_OFF)
+        private set
+
+    // The queue as it was before Shuffle, to put the rest back in that order.
+    private var unshuffled: List<Track> = emptyList()
+
+    fun toggleShuffle() {
+        val p = exo ?: return
+        if (index !in queue.indices) return
+        val head = queue.take(index + 1)
+        val rest = queue.drop(index + 1)
+        val newRest =
+            if (!shuffleOn) {
+                unshuffled = queue
+                rest.shuffled()
+            } else {
+                val order = unshuffled.withIndex().associate { it.value.id to it.index }
+                rest.sortedBy { order[it.id] ?: Int.MAX_VALUE }
+            }
+        shuffleOn = !shuffleOn
+        if (rest.isNotEmpty()) {
+            p.removeMediaItems(index + 1, queue.size)
+            p.addMediaItems(newRest.map { itemOf(it) })
+        }
+        queue = head + newRest
+    }
+
+    /** Off → the whole queue → this track → off. */
+    fun cycleRepeat() {
+        repeat =
+            when (repeat) {
+                Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                else -> Player.REPEAT_MODE_OFF
+            }
+        exo?.repeatMode = repeat
         keepGoing()
     }
 
@@ -242,7 +288,7 @@ object MusicPlayer {
      * goes on the end (what's queued already left out), so the music doesn't stop at the end.
      */
     private fun keepGoing() {
-        if (!Jdvr.prefs.musicKeepPlaying || extending || index < 0 || index != queue.lastIndex) return
+        if (!Jdvr.prefs.musicKeepPlaying || repeat != Player.REPEAT_MODE_OFF || extending || index < 0 || index != queue.lastIndex) return
         val seed = current ?: return
         extending = true
         scope.launch {
@@ -364,6 +410,7 @@ object MusicPlayer {
         index = -1
         playing = false
         stopped = false
+        shuffleOn = false
         positionMs = 0
         durationMs = 0
         problem = null

@@ -622,7 +622,7 @@ fun AppRoot(
 
                     Screen.Search -> {
                         com.mackandall.jdvr.ui
-                            .SearchScreen(entry = entry, refresh = played, onPlayChannel = { watchChannel(it) }, onPlay = { playingRecording = it })
+                            .SearchScreen(entry = entry, refresh = played, onPlayChannel = { watchChannel(it) }, onPlay = { playingRecording = it }, onOpenMusic = { goTo(Place(Screen.Music)) })
                     }
 
                     Screen.Scheduled -> {
