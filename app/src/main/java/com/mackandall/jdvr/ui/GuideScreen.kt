@@ -1620,7 +1620,7 @@ private fun ProgramCell(
                 Text(name, color = titleColor, fontSize = if (compact) 13.sp else 14.sp, fontWeight = if (compact) FontWeight.Medium else FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 // Compact: the marks after the title, the episode line left to the details.
                 if (compact) CellMarks(marks, ovGame, subColor)
-                if (newBadge) NewBadge()
+                if (newBadge) NewBadge(cellFocused)
                 if (extras.scanning(program)) Text("CS", color = Jc.OnAmber, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.background(Jc.Amber, RoundedCornerShape(4.dp)).padding(horizontal = 4.dp))
                 if (ovTag != null) {
                     val follow = ovRec.role == "followup"
@@ -1649,17 +1649,20 @@ private fun ProgramCell(
     }
 }
 
-/** First run (Settings › Guide › New programmes): a small green NEW after the title, as the web guide's New. */
+/**
+ * First run (Settings › Guide › New programmes): a small green NEW after the title, as the web
+ * guide's New. On the focused cell dark with green type, so it shows on a green focus too.
+ */
 @Composable
-private fun NewBadge() {
+private fun NewBadge(focused: Boolean) {
     Text(
         "NEW",
-        color = Jc.Ink,
+        color = if (focused) Jc.Green else Jc.Ink,
         fontSize = 10.sp,
         fontWeight = FontWeight.Bold,
         maxLines = 1,
         softWrap = false,
-        modifier = Modifier.background(Jc.Green, RoundedCornerShape(4.dp)).padding(horizontal = 4.dp),
+        modifier = Modifier.background(if (focused) Jc.Ink else Jc.Green, RoundedCornerShape(4.dp)).padding(horizontal = 4.dp),
     )
 }
 
