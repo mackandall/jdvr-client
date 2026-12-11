@@ -695,6 +695,7 @@ class JellyfinBackend private constructor(
             val source = d.mediaSources?.firstOrNull()
             val streams = source?.mediaStreams ?: d.mediaStreams.orEmpty()
             val video = streams.firstOrNull { it.type == org.jellyfin.sdk.model.api.MediaStreamType.VIDEO }
+            val inDvr = source?.path?.let { isInDvrFolders(it, dvrFolders()) } == true
             val size = source?.size?.let { b -> if (b >= 1_000_000_000L) "%.1f GB".format(b / 1e9) else "${b / 1_000_000} MB" }
             ItemDetails(
                 item = toLibItem(d),
@@ -717,16 +718,30 @@ class JellyfinBackend private constructor(
                 location =
                     source?.path?.let { path ->
                         when {
-                            path.startsWith("/mnt/Internal/JellyFinRecordings") -> "Live recordings folder"
+                            inDvr -> "Live recordings folder"
                             path.startsWith("/mnt/") -> path.removePrefix("/mnt/").substringBefore('/')
                             else -> null
                         }
                     },
                 // The SDK already gives local time; the file's creation is when recording started.
-                recordedAt = d.dateCreated?.takeIf { source?.path?.startsWith("/mnt/Internal/JellyFinRecordings") == true },
+                recordedAt = d.dateCreated?.takeIf { inDvr },
                 canDelete = d.canDelete != false,
             )
         }
+
+    // Jellyfin's DVR folders on the server signed in to, read once per server.
+    private var dvrFoldersOf: Pair<String, List<String>>? = null
+
+    /** The folders Jellyfin's DVR records into (its Live TV settings, which any signed-in user may read). */
+    private suspend fun dvrFolders(): List<String> {
+        val server = api.baseUrl.orEmpty()
+        dvrFoldersOf?.takeIf { it.first == server }?.let { return it.second }
+        val options = plugins.call<DvrPaths>(HttpMethod.GET, "/System/Configuration/livetv") ?: return emptyList()
+        // An empty main folder means Jellyfin's default (see [isInDvrFolders]), kept as "".
+        val folders = listOf(options.recordingPath.orEmpty().trim()) + listOfNotNull(options.movieRecordingPath, options.seriesRecordingPath).map(String::trim).filter(String::isNotEmpty)
+        dvrFoldersOf = server to folders
+        return folders
+    }
 
     override fun backdropUrl(itemId: UUID): String = api.imageApi.getItemImageUrl(itemId, ImageType.BACKDROP, maxWidth = 1920)
 
@@ -1065,3 +1080,26 @@ private fun org.jellyfin.sdk.model.api.BaseItemDto.isLiveBuffer(): Boolean = tag
 
 // The web client's Home sections when the user never changed them (jellyfin-web's own defaults).
 private val WEB_HOME_DEFAULTS = listOf("smalllibrarytiles", "resume", "resumeaudio", "resumebook", "livetv", "nextup", "latestmedia", "none", "none", "none")
+
+@kotlinx.serialization.Serializable
+private data class DvrPaths(
+    @kotlinx.serialization.SerialName("RecordingPath") val recordingPath: String? = null,
+    @kotlinx.serialization.SerialName("MovieRecordingPath") val movieRecordingPath: String? = null,
+    @kotlinx.serialization.SerialName("SeriesRecordingPath") val seriesRecordingPath: String? = null,
+)
+
+/**
+ * Whether [path] is inside one of Jellyfin's DVR [folders], the first being its main folder. With
+ * the main folder empty, Jellyfin records into its data folder's livetv/recordings, wherever that
+ * is on the server. No folders at all (settings unreadable): the default folder only.
+ */
+internal fun isInDvrFolders(
+    path: String,
+    folders: List<String>,
+): Boolean {
+    fun norm(p: String) = p.replace('\\', '/').trimEnd('/')
+    val file = norm(path)
+    if (folders.firstOrNull().isNullOrBlank() && "/livetv/recordings/" in file.lowercase()) return true
+    val roots = folders.map(::norm).filter(String::isNotEmpty)
+    return roots.any { file.startsWith("$it/", ignoreCase = it.contains(':')) }
+}
