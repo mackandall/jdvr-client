@@ -264,7 +264,7 @@ internal fun UpNextCardView(
 }
 
 @Composable
-private fun CardButton(
+internal fun CardButton(
     label: String,
     focused: Boolean,
 ) {

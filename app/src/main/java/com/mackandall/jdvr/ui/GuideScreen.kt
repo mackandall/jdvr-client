@@ -1096,6 +1096,7 @@ private fun InfoBand(
             val storedIn = rememberStoredIn(p.id, p.isMovie)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 GuideChips(p)
+                if (p.isNew && Jdvr.prefs.guideNewBadge) Chip("new", Jc.Green)
                 if (p.isRepeat) Chip("repeat", Jc.Muted)
                 if (p.isMovie) Chip("movie", Jc.Muted)
                 MarkChips(marks)
@@ -1169,6 +1170,7 @@ private fun InfoPanel(
         programFacts(p)?.let { Text(it, color = Jc.Text, fontSize = 15.sp) }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             GuideChips(p)
+            if (p.isNew && Jdvr.prefs.guideNewBadge) Chip("new", Jc.Green)
             if (p.isRepeat) Chip("repeat", Jc.Muted)
             if (p.isMovie) Chip("movie", Jc.Muted)
         }
@@ -1502,7 +1504,8 @@ private fun ProgramCell(
     val density = androidx.compose.ui.platform.LocalDensity.current
     val shortNames = Jdvr.prefs.guideShortNames
     val pad = if (width < 60.dp) 4.dp else 8.dp
-    val room = width - 4.dp - pad * 2 - (if (program.isRecording) 14.dp else 0.dp) - (if (extras.scanning(program)) 28.dp else 0.dp) - (if (ovTag != null) (ovTag.length * 7 + 12).dp else 0.dp)
+    val newBadge = program.isNew && Jdvr.prefs.guideNewBadge && width >= 120.dp
+    val room = width - 4.dp - pad * 2 - (if (program.isRecording) 14.dp else 0.dp) - (if (newBadge) 38.dp else 0.dp) - (if (extras.scanning(program)) 28.dp else 0.dp) - (if (ovTag != null) (ovTag.length * 7 + 12).dp else 0.dp)
     val name =
         remember(program.name, room, shortNames) {
             if (!shortNames) {
@@ -1617,6 +1620,7 @@ private fun ProgramCell(
                 Text(name, color = titleColor, fontSize = if (compact) 13.sp else 14.sp, fontWeight = if (compact) FontWeight.Medium else FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 // Compact: the marks after the title, the episode line left to the details.
                 if (compact) CellMarks(marks, ovGame, subColor)
+                if (newBadge) NewBadge()
                 if (extras.scanning(program)) Text("CS", color = Jc.OnAmber, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.background(Jc.Amber, RoundedCornerShape(4.dp)).padding(horizontal = 4.dp))
                 if (ovTag != null) {
                     val follow = ovRec.role == "followup"
@@ -1643,6 +1647,20 @@ private fun ProgramCell(
         }
         }
     }
+}
+
+/** First run (Settings › Guide › New programmes): a small green NEW after the title, as the web guide's New. */
+@Composable
+private fun NewBadge() {
+    Text(
+        "NEW",
+        color = Jc.Ink,
+        fontSize = 10.sp,
+        fontWeight = FontWeight.Bold,
+        maxLines = 1,
+        softWrap = false,
+        modifier = Modifier.background(Jc.Green, RoundedCornerShape(4.dp)).padding(horizontal = 4.dp),
+    )
 }
 
 /** A guide cell's marks: skipped, another airing, in the library, watched, and a late game's clock. */

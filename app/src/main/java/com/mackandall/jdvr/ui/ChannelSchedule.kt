@@ -340,6 +340,7 @@ private fun ScheduleRow(
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
                         if (records) Chip(if (p.seriesTimerId != null) "● series recording" else "● recording", Jc.Recording)
                         if (extras.isBuffer(p)) Chip("live TV buffer", Jc.Muted)
+                        if (p.isNew && Jdvr.prefs.guideNewBadge) Chip("new", Jc.Green)
                         if (p.isRepeat) Chip("repeat", Jc.Muted)
                         if (p.isMovie) Chip("movie", Jc.Muted)
                         MarkChips(marks)

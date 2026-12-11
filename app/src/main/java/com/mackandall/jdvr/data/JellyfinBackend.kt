@@ -173,7 +173,9 @@ class JellyfinBackend private constructor(
             rating = dto.officialRating,
             // The guide's own "Movie" is said by the movie chip already.
             genres = dto.genres.orEmpty().filterNot { it.equals("Movie", true) },
-        )
+            // As the web guide's "New": a series not marked repeat (and not live or a premiere, which it labels so).
+            isNew = dto.isSeries == true && dto.isRepeat != true && dto.isLive != true && dto.isPremiere != true,
+        ).withNewText(Jdvr.prefs.guideRemoveNewText)
     }
 
     override suspend fun record(

@@ -278,6 +278,7 @@ internal fun ProgramPanel(
                     androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         if (rich) {
                             if (p.isRecording && !isBuffer) Chip(if (p.seriesTimerId != null) "● series recording" else "● recording", Jc.Recording)
+                            if (p.isNew && Jdvr.prefs.guideNewBadge) Chip("new", Jc.Green)
                             if (p.isRepeat) Chip("repeat", Jc.Muted)
                             if (p.isMovie) Chip("movie", Jc.Muted)
                         }

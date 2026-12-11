@@ -122,6 +122,9 @@ class MainActivity : ComponentActivity() {
 
     // Navigation sounds (Android TV's own ticks) for presses the app took.
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        // Live TV's "Still watching?" takes the keys while it asks; every press counts as someone there.
+        if (com.mackandall.jdvr.player.LiveStillWatching.onKey(event)) return true
+        if (event.action == android.view.KeyEvent.ACTION_DOWN) com.mackandall.jdvr.player.UserInput.touch()
         val handled = super.dispatchKeyEvent(event)
         runCatching { com.mackandall.jdvr.ui.NavSounds.after(window.decorView, event, handled) }
         return handled
@@ -136,6 +139,8 @@ class MainActivity : ComponentActivity() {
     // (recorded files, no tuners: see JdvrDecodeTest/server/mv-standin.py).
     private fun testHooks(intent: android.content.Intent?) {
         if (!BuildConfig.DEBUG) return
+        // `--ei stillWatchingTestSecs N`: live TV's "Still watching?" after N s (0: back to the setting).
+        if (intent?.hasExtra("stillWatchingTestSecs") == true) com.mackandall.jdvr.player.LiveStillWatching.testLimitSecs = intent.getIntExtra("stillWatchingTestSecs", 0)
         // `--es tsTest http://host/file.ts`: play a raw TS with subtitles on (Teletext and caption tests).
         intent?.getStringExtra("tsTest")?.let { com.mackandall.jdvr.player.TsTest.url = it }
         intent?.getStringExtra("mvTest")?.let {
@@ -807,6 +812,15 @@ fun AppRoot(
                 onExit = { com.mackandall.jdvr.player.Multiview.close() },
             )
         }
+        // Live TV left playing with nobody there (Settings › Live TV › Still watching?): stops it all.
+        com.mackandall.jdvr.player.LiveStillWatchingWatch(
+            liveOn = playingChannel != null || livePicture != null || multiviewUp,
+            onStop = {
+                playingChannel = null
+                com.mackandall.jdvr.player.LivePictures.closeAll()
+                if (com.mackandall.jdvr.player.Multiview.active) com.mackandall.jdvr.player.Multiview.close()
+            },
+        )
         playingRecording?.let { rec ->
             BackHandler { playingRecording = null }
             // A new recording (next episode, another buffer) starts a fresh player.
@@ -822,5 +836,6 @@ fun AppRoot(
                 )
             }
         }
+        com.mackandall.jdvr.player.LiveStillWatchingCard()
     }
 }

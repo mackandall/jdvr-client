@@ -35,6 +35,8 @@ data class Program(
     val genres: List<String> = emptyList(),
     // A stand-in for a channel with no guide data (see [noGuide]): OK on it watches the channel.
     val noGuide: Boolean = false,
+    // First run: a series not marked repeat (the web guide's "New"), or "[NEW]" in its title.
+    val isNew: Boolean = false,
 ) {
     val isRecording: Boolean get() = timerId != null
     val seasonEpisode: String? get() = if (season != null && episode != null) "S$season:E$episode" else null
@@ -151,3 +153,23 @@ data class Segment(
 // The guide's channel groups on Jellyfin.
 const val ALL_CHANNELS = "All channels"
 const val FAVOURITE_CHANNELS = "Favourites"
+
+/** "[NEW]" or "(New)" written into a programme's title or episode title by some guide sources. */
+internal object NewText {
+    private val mark = Regex("""\s*[\[(]\s*new\s*[\])]\s*""", RegexOption.IGNORE_CASE)
+
+    fun has(s: String?): Boolean = s != null && mark.containsMatchIn(s)
+
+    fun strip(s: String): String = mark.replace(s, " ").trim()
+}
+
+/** A programme with "[NEW]" in its title counts as new; the text comes out unless Settings › Guide keeps it. */
+internal fun Program.withNewText(remove: Boolean): Program {
+    if (!NewText.has(name) && !NewText.has(rawEpisodeTitle)) return this
+    if (!remove) return copy(isNew = true)
+    return copy(
+        isNew = true,
+        name = NewText.strip(name),
+        rawEpisodeTitle = rawEpisodeTitle?.let { NewText.strip(it) }?.takeIf { it.isNotBlank() },
+    )
+}

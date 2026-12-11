@@ -446,6 +446,37 @@ class Prefs(
         p.edit().putBoolean("upNextSkipGaps", v).apply()
     }
 
+    /**
+     * Live TV (full screen, the guide's picture, Multiview): after this many hours with no key
+     * pressed, ask "Still watching?" when the next programme starts, and stop if nobody answers, so
+     * a TV switched off with JDVR still playing doesn't hold a tuner forever. 0: never ask.
+     */
+    var liveStillWatchingHours by mutableStateOf(p.getInt("liveStillWatchingHours", 4))
+        private set
+
+    fun changeLiveStillWatchingHours(v: Int) {
+        liveStillWatchingHours = v
+        p.edit().putInt("liveStillWatchingHours", v).apply()
+    }
+
+    /** The guide: a NEW badge on first-run programmes (a series not marked repeat, as the web guide's New). */
+    var guideNewBadge by mutableStateOf(p.getBoolean("guideNewBadge", true))
+        private set
+
+    fun changeGuideNewBadge(v: Boolean) {
+        guideNewBadge = v
+        p.edit().putBoolean("guideNewBadge", v).apply()
+    }
+
+    /** "[NEW]" / "(New)" written into programme titles by some guide sources: taken out (it marks the programme new instead). */
+    var guideRemoveNewText by mutableStateOf(p.getBoolean("guideRemoveNewText", true))
+        private set
+
+    fun changeGuideRemoveNewText(v: Boolean) {
+        guideRemoveNewText = v
+        p.edit().putBoolean("guideRemoveNewText", v).apply()
+    }
+
     /** After this many episodes played by Up Next with no key pressed, ask "Still watching?"; 0: never. */
     var stillWatchingAfter by mutableStateOf(p.getInt("stillWatchingAfter", 3))
         private set

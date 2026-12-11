@@ -181,7 +181,8 @@ class NextPvrBackend(
                 episode = o.int("episode"),
                 timerId = o.int("recording_id")?.toString(),
                 seriesTimerId = o.int("recurring_id")?.toString(),
-            )
+                isNew = o.bool("firstrun") == true,
+            ).withNewText(Jdvr.prefs.guideRemoveNewText)
         seen[id] = p
         return p
     }

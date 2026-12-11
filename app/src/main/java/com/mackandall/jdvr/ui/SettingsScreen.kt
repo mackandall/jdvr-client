@@ -387,6 +387,18 @@ fun SettingsScreen(
                 selected = prefs.guideChannels,
             ) { prefs.changeGuideChannels(it) }
             Options(
+                label = "New programmes",
+                help = "A small green NEW on first-run programmes in the guide: a series episode the guide doesn't mark as a repeat, as Jellyfin's web guide shows New. How reliable it is depends on the guide data.",
+                options = listOf(Opt(true, "Show NEW"), Opt(false, "Hide")),
+                selected = prefs.guideNewBadge,
+            ) { prefs.changeGuideNewBadge(it) }
+            Options(
+                label = "“[NEW]” in titles",
+                help = "Some guide sources write “[NEW]” or “(New)” into programme titles. Remove takes the text out and marks the programme new instead. Takes effect as the guide loads again.",
+                options = listOf(Opt(true, "Remove"), Opt(false, "Keep")),
+                selected = prefs.guideRemoveNewText,
+            ) { prefs.changeGuideRemoveNewText(it) }
+            Options(
                 label = "Recordings later",
                 help = "A red tab at the end of a channel's row: how many of its recordings come after the hours shown, and when the next starts.",
                 options = listOf(Opt(true, "Show"), Opt(false, "Hide")),
@@ -718,6 +730,12 @@ private fun LiveTvSettings(firstModifier: Modifier) {
         options = listOf(Opt(Prefs.PAUSE_FULL, "Full"), Opt(Prefs.PAUSE_SLIM, "Slim"), Opt(Prefs.PAUSE_BUTTONS, "Slim with buttons")),
         selected = prefs.pauseDisplay,
     ) { prefs.changePauseDisplay(it) }
+    Options(
+        label = "Still watching?",
+        help = "On this TV, after this long with no button pressed while live TV plays (full screen, in the guide or Multiview), JDVR asks “Still watching?” as the next programme starts, never in the middle of one (at most an hour later). Any button keeps watching; with no answer in 2 minutes it stops, so a TV switched off with JDVR still playing frees its tuner. Recordings carry on either way. Never: for a TV meant to play nonstop.",
+        options = listOf(2, 3, 4, 6).map { Opt(it, "After $it hours") } + Opt(0, "Never ask"),
+        selected = prefs.liveStillWatchingHours,
+    ) { prefs.changeLiveStillWatchingHours(it) }
     Options(
         label = "Favourites bar, no favourites yet",
         help = "Until there are favourite channels, the bar shows the channels watched lately, or only the place to add the channel playing.",
