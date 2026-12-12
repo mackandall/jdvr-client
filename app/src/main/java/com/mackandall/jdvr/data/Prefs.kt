@@ -231,6 +231,33 @@ class Prefs(
         p.edit().putString("bannerFocus", v).apply()
     }
 
+    /** The Banner view's focus outline, in dp: 3 (thick), 1 (thin) or 0 (none: the taller banner alone shows focus). */
+    var bannerOutline by mutableStateOf(p.getInt("bannerOutline", 3))
+        private set
+
+    fun changeBannerOutline(v: Int) {
+        bannerOutline = v
+        p.edit().putInt("bannerOutline", v).apply()
+    }
+
+    /** The Banner view's motion as focus moves: "smooth", "quick" (short, no zoom) or "none" (instant: fastest on a slow TV). */
+    var bannerMotion by mutableStateOf(p.getString("bannerMotion", QUICK) ?: QUICK)
+        private set
+
+    fun changeBannerMotion(v: String) {
+        bannerMotion = v
+        p.edit().putString("bannerMotion", v).apply()
+    }
+
+    /** The Banner view's order: newest first ("newest") or by name ("az", with jumps by letter). */
+    var bannerOrder by mutableStateOf(p.getString("bannerOrder", NEWEST) ?: NEWEST)
+        private set
+
+    fun changeBannerOrder(v: String) {
+        bannerOrder = v
+        p.edit().putString("bannerOrder", v).apply()
+    }
+
     /** The Banner view: a show's own banner picture where it has one, rather than its backdrop and logo. */
     var bannerOwnArt by mutableStateOf(p.getBoolean("bannerOwnArt", false))
         private set
@@ -1162,6 +1189,11 @@ class Prefs(
         const val POSTER = "poster"
         const val MOVES = "moves"
         const val MIDDLE = "middle"
+        const val SMOOTH = "smooth"
+        const val QUICK = "quick"
+        const val NONE_MOTION = "none"
+        const val NEWEST = "newest"
+        const val AZ = "az"
         const val LIST = "list"
         const val TILES = "tiles"
         const val OPEN = "open"

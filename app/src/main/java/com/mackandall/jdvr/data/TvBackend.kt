@@ -199,6 +199,9 @@ interface TvBackend :
     /** The Banner view's artwork and facts for these items (shows or recordings); empty where the server can't say. */
     suspend fun showArt(ids: List<UUID>): Map<UUID, ShowArt> = emptyMap()
 
+    /** The recordings' file sizes in bytes (their first media source); empty where the server can't say. */
+    suspend fun fileSizes(ids: List<UUID>): Map<UUID, Long> = emptyMap()
+
     /** One of an item's pictures by kind ("Logo", "Banner", "Backdrop", "Thumb", "Primary") and tag; null where the server can't say. */
     fun artUrl(
         itemId: UUID,

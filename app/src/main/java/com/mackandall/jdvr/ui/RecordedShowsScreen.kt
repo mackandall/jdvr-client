@@ -242,7 +242,15 @@ fun RecordedShowsScreen(
             artCard = cards?.firstOrNull { it.id == focusedCard }
         }
         val artId = artCard?.let { (it.imageId ?: it.id).toUuid() }
-        FadingBackdrop(artId, artId?.let { Jdvr.backend.backdropUrl(it) }, artId?.let { Jdvr.backend.imageUrl(it, 720) }, strength = 0.85f)
+        val wide = artId?.let { Jdvr.backend.backdropUrl(it) }
+        val poster = artId?.let { Jdvr.backend.imageUrl(it, 720) }
+        // The Banner view without motion: the background changes straight away (a 600 ms fade
+        // redraws the whole screen every frame, which a slow TV feels while moving on).
+        when {
+            banner && Jdvr.prefs.bannerMotion == Prefs.NONE_MOTION -> if (artId != null) Backdrop(wide, poster, strength = 0.85f)
+            banner && Jdvr.prefs.bannerMotion == Prefs.QUICK -> FadingBackdrop(artId, wide, poster, strength = 0.85f, fadeMs = 250)
+            else -> FadingBackdrop(artId, wide, poster, strength = 0.85f)
+        }
     }
     Column(Modifier.fillMaxSize().padding(start = 28.dp, top = 24.dp, end = 28.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -261,7 +269,7 @@ fun RecordedShowsScreen(
                                 else -> "Recordings folder · newest first"
                             }
                         }
-                    ) + if (unwatchedOnly && !byDate) " · unwatched only" else "",
+                    ).let { if (banner && Jdvr.prefs.bannerOrder == Prefs.AZ) it.replace("newest first", "A–Z") else it } + if (unwatchedOnly && !byDate) " · unwatched only" else "",
                     color = Jc.Muted,
                     fontSize = 15.sp,
                 )
@@ -287,6 +295,11 @@ fun RecordedShowsScreen(
                     visit = visit?.copy(view = null)
                 }
             }
+            if (banner) {
+                Button(if (Jdvr.prefs.bannerOrder == Prefs.AZ) "Order: A–Z" else "Order: Newest") {
+                    Jdvr.prefs.changeBannerOrder(if (Jdvr.prefs.bannerOrder == Prefs.AZ) Prefs.NEWEST else Prefs.AZ)
+                }
+            }
             // Live folder → Archive → Both (Episode History's; not on a plain server).
             if (!plain && !Jdvr.isNextPvr) {
                 Button(
@@ -309,7 +322,11 @@ fun RecordedShowsScreen(
         }
         Spacer(14)
         // Unwatched (SageTV's submenu): shows with something new in them.
-        val list = cards?.let { all -> if (unwatchedOnly) all.filter { it.unplayedCount > 0 } else all }
+        val list =
+            cards
+                ?.let { all -> if (unwatchedOnly) all.filter { it.unplayedCount > 0 } else all }
+                // The Banner view by name: A–Z, with jumps by letter.
+                ?.let { l -> if (banner && Jdvr.prefs.bannerOrder == Prefs.AZ) l.sortedBy { bannerSortKey(it.name) } else l }
         when {
             // Not waiting for the cards: the list by date asks the server for its own (a plain
             // server's answer sends it back to the cards).

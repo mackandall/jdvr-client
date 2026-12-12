@@ -489,6 +489,18 @@ fun SettingsScreen(
                 selected = prefs.bannerFocus,
             ) { prefs.changeBannerFocus(it) }
             Options(
+                label = "Banner view: focus outline",
+                help = "The line around the focused banner. None: the focused banner is shown only by being taller and brighter than the others.",
+                options = listOf(Opt(3, "Thick"), Opt(1, "Thin"), Opt(0, "None")),
+                selected = prefs.bannerOutline,
+            ) { prefs.changeBannerOutline(it) }
+            Options(
+                label = "Banner view: motion",
+                help = "How banners grow as focus moves. Quick: a short grow and no zoom. None: instant, the fastest on a slow TV (an onn stick). Smooth: a longer grow, a slight zoom and a slow fade of the background.",
+                options = listOf(Opt(Prefs.QUICK, "Quick"), Opt(Prefs.NONE_MOTION, "None"), Opt(Prefs.SMOOTH, "Smooth")),
+                selected = prefs.bannerMotion,
+            ) { prefs.changeBannerMotion(it) }
+            Options(
                 label = "Banner view: pictures",
                 help = "Each banner is made from the show's backdrop with its logo on top, which every show with artwork has and stays sharp. Or use the show's own banner picture where it has one (fewer shows have one, and it's smaller).",
                 options = listOf(Opt(false, "Backdrop and logo"), Opt(true, "Show's own banner")),

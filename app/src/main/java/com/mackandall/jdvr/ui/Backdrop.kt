@@ -108,8 +108,9 @@ fun FadingBackdrop(
     wide: String?,
     poster: String?,
     strength: Float = 0.9f,
+    fadeMs: Int = 600,
 ) {
-    Crossfade(targetState = Triple(key, wide, poster), animationSpec = tween(600), label = "backdrop") { (k, w, p) ->
+    Crossfade(targetState = Triple(key, wide, poster), animationSpec = tween(fadeMs), label = "backdrop") { (k, w, p) ->
         if (k != null) Backdrop(w, p, strength)
     }
 }

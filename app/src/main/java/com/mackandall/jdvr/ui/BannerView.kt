@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -45,7 +46,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -139,8 +146,12 @@ internal fun BannerArt(
     label: String? = null,
     backdrop: Int = 0,
 ) {
-    Box(Modifier.fillMaxSize().background(washOf(name))) {
-        val own = Jdvr.prefs.bannerOwnArt && art?.bannerTag != null
+    // Each layer here is painted over the whole banner on every frame: a slow TV is held back by how
+    // much it paints, so the colour wash goes only where there's no picture, the shade only where
+    // the logo is.
+    val own = Jdvr.prefs.bannerOwnArt && art?.bannerTag != null
+    val pictured = itemId != null && (own || art == null || art.backdropTags.isNotEmpty() || art.thumbTag != null)
+    Box(Modifier.fillMaxSize().then(if (pictured) Modifier else Modifier.background(washOf(name)))) {
         if (itemId != null && own) {
             AsyncImage(
                 model = Jdvr.backend.artUrl(itemId, "Banner", art!!.bannerTag, 1280),
@@ -163,8 +174,8 @@ internal fun BannerArt(
                 AsyncImage(model = it, contentDescription = null, contentScale = ContentScale.Crop, alignment = BiasAlignment(0f, -0.35f), modifier = Modifier.fillMaxSize())
             }
         }
-        // Dark on the left, where the logo and name are.
-        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color.Black.copy(alpha = 0.72f), 0.55f to Color.Black.copy(alpha = 0.2f), 1f to Color.Black.copy(alpha = 0.45f))))
+        // Dark on the left, where the logo and name are; the count on the right has its own shadow.
+        Box(Modifier.fillMaxHeight().fillMaxWidth(0.55f).background(Brush.horizontalGradient(0f to Color.Black.copy(alpha = 0.72f), 1f to Color.Transparent)))
         if (!own) {
             val logo = art?.logoTag?.let { t -> itemId?.let { Jdvr.backend.artUrl(it, "Logo", t, 600) } }
             if (label != null) {
@@ -246,7 +257,11 @@ private fun BannerList(
         val spec = remember(middle, density) { with(density) { BannerScroll(middle, TALL.toPx(), (SLIM + GAP).toPx()) } }
         val edge = if (middle) ((maxHeight - TALL) / 2).coerceAtLeast(8.dp) else 8.dp
         if (middle) {
-            LaunchedEffect(focusedIndex) { if (focusedIndex >= 0) runCatching { state.animateScrollToItem(focusedIndex) } }
+            LaunchedEffect(focusedIndex) {
+                if (focusedIndex < 0) return@LaunchedEffect
+                // Smooth: glides; otherwise straight there (no frames to draw on the way).
+                runCatching { if (Jdvr.prefs.bannerMotion == Prefs.SMOOTH) state.animateScrollToItem(focusedIndex) else state.scrollToItem(focusedIndex) }
+            }
         }
         CompositionLocalProvider(LocalBringIntoViewSpec provides spec) {
             LazyColumn(
@@ -277,7 +292,7 @@ private fun BannerRow(
     onClick: () -> Unit,
     content: @Composable (Boolean) -> Unit,
 ) {
-    val h by animateDpAsState(if (focused) TALL else SLIM, tween(160), label = "banner height")
+    val h = grow(focused, TALL, SLIM)
     Surface(
         onClick = onClick,
         onLongClick = onHold,
@@ -285,14 +300,74 @@ private fun BannerRow(
             modifier
                 .fillMaxWidth()
                 .height(h)
+                // Measured on an onn stick: a see-through row costs less than a dark coat over it.
                 .alpha(if (focused) 1f else fade)
                 .onFocusChangedCompat { if (it) onFocus() }
                 .then(onHold?.let { Modifier.onMenuKey(it) } ?: Modifier),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
         colors = ClickableSurfaceDefaults.colors(containerColor = Jc.Panel2, focusedContainerColor = Jc.Panel2),
-        border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(3.dp, Jc.Focus))),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
-    ) { content(focused) }
+        border = bannerBorder(),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = if (Jdvr.prefs.bannerMotion == Prefs.SMOOTH) 1.02f else 1f),
+    ) {
+        content(focused)
+    }
+}
+
+/**
+ * Which item a panel shows: the focused one once focus rests (a moment, except with smooth
+ * motion), so passing over banners doesn't load each one's pictures and facts.
+ */
+@Composable
+private fun settled(index: Int): Int {
+    var shown by remember { mutableStateOf(index) }
+    LaunchedEffect(index) {
+        if (Jdvr.prefs.bannerMotion != Prefs.SMOOTH && shown >= 0) kotlinx.coroutines.delay(140)
+        shown = index
+    }
+    return shown
+}
+
+/**
+ * A row's height as focus comes and goes, by the motion setting: none (straight there: the list
+ * lays out once, not every frame of a grow), quick (90 ms) or smooth (180 ms).
+ */
+@Composable
+private fun grow(
+    focused: Boolean,
+    tall: Dp,
+    slim: Dp,
+): Dp {
+    val target = if (focused) tall else slim
+    return when (Jdvr.prefs.bannerMotion) {
+        Prefs.NONE_MOTION -> target
+        Prefs.SMOOTH -> animateDpAsState(target, tween(180), label = "grow").value
+        else -> animateDpAsState(target, tween(90), label = "grow").value
+    }
+}
+
+/** The focused banner's outline, by the outline setting (none: no line at all). */
+@Composable
+private fun bannerBorder() =
+    Jdvr.prefs.bannerOutline.let { w ->
+        if (w <= 0) {
+            ClickableSurfaceDefaults.border(focusedBorder = Border.None)
+        } else {
+            ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(w.dp, Jc.Focus)))
+        }
+    }
+
+/** What a show sorts and jumps by: its name without a leading "The ". */
+internal fun bannerSortKey(name: String): String = name.trim().removePrefix("The ").removePrefix("the ").lowercase()
+
+/** A show's letter for the jumps: A–Z, or # for anything else. */
+private fun letterOf(name: String): Char = bannerSortKey(name).firstOrNull()?.uppercaseChar()?.takeIf { it in 'A'..'Z' } ?: '#'
+
+/** A thin line along a banner's bottom: how much of it is watched. */
+@Composable
+private fun androidx.compose.foundation.layout.BoxScope.WatchedLine(fraction: Float) {
+    if (fraction <= 0f) return
+    Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color.Black.copy(alpha = 0.45f)))
+    Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(fraction.coerceIn(0f, 1f)).height(3.dp).background(Color.White.copy(alpha = 0.9f)))
 }
 
 @Composable
@@ -348,14 +423,56 @@ internal fun BannerShows(
     val focusedIndex = cards.indexOfFirst { it.id == focusedId }
     var schedule by remember { mutableStateOf(Answers.peek(bannerScheduleAsk)) }
     LaunchedEffect(Unit) { schedule = Answers.get(bannerScheduleAsk) ?: schedule }
+    // By name: a letter strip on the left, and jumps letter to letter (fast-forward and rewind,
+    // channel or page up and down).
+    val byName = Jdvr.prefs.bannerOrder == Prefs.AZ
+    val firstOf = remember(cards, byName) { if (!byName) emptyMap() else cards.withIndex().groupBy({ letterOf(it.value.name) }, { it.index }).mapValues { it.value.first() } }
+    val letters = firstOf.keys.toList()
+    val bannerAt = remember(letters) { letters.associateWith { FocusRequester() } }
+    val letterAt = remember(letters) { letters.associateWith { FocusRequester() } }
+    val scope = rememberCoroutineScope()
+
+    fun jumpTo(letter: Char) {
+        val index = firstOf[letter] ?: return
+        scope.launch {
+            runCatching { state.scrollToItem((index - 1).coerceAtLeast(0)) }
+            bannerAt[letter]?.focusSoon(withinMs = 1000)
+        }
+    }
+    val keys =
+        Modifier.onPreviewKeyEvent { k ->
+            if (!byName || k.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+            val here = cards.getOrNull(focusedIndex)?.let { letterOf(it.name) } ?: return@onPreviewKeyEvent false
+            val i = letters.indexOf(here)
+            val to =
+                when (k.key) {
+                    Key.MediaFastForward, Key.MediaNext, Key.ChannelDown, Key.PageDown -> letters.getOrNull(i + 1)
+                    Key.MediaRewind, Key.MediaPrevious, Key.ChannelUp, Key.PageUp -> letters.getOrNull(i - 1)
+                    else -> return@onPreviewKeyEvent false
+                }
+            to?.let { jumpTo(it) }
+            true
+        }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val panelWidth = maxWidth * 0.37f
         Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-            BannerList(state, focusedIndex, Modifier.weight(1f).fillMaxHeight()) {
+            if (byName && letters.size > 1) {
+                LetterStrip(letters, cards.getOrNull(focusedIndex)?.let { letterOf(it.name) }, letterAt, bannerAt) { l ->
+                    // Resting on a letter shows its shows; OK or ► goes to its first.
+                    firstOf[l]?.let { index -> scope.launch { runCatching { state.scrollToItem((index - 1).coerceAtLeast(0)) } } }
+                }
+            }
+            BannerList(state, focusedIndex, Modifier.weight(1f).fillMaxHeight().then(keys)) {
                 itemsIndexed(cards, key = { _, c -> c.id }) { i, c ->
                     var m: Modifier = Modifier
                     if (i == 0) m = m.focusRequester(entry)
                     if (c.id == returnTo) m = m.focusRequester(back)
+                    if (byName) {
+                        val l = letterOf(c.name)
+                        if (firstOf[l] == i) bannerAt[l]?.let { m = m.focusRequester(it) }
+                        // ◄ goes to this show's letter in the strip.
+                        letterAt[l]?.let { req -> m = m.focusProperties { left = req } }
+                    }
                     val isFocused = c.id == focusedId
                     BannerRow(
                         focused = isFocused,
@@ -371,6 +488,7 @@ internal fun BannerShows(
                         Box(Modifier.fillMaxSize()) {
                             val id = c.artId()
                             BannerArt(id, id?.let { art[it] }, c.name, tall)
+                            if (c.count > 0) WatchedLine((c.count - c.unplayedCount).toFloat() / c.count)
                             movingFor(c.id)?.let { MovingOverlay(it) } ?: cuttingFor(c.id)?.let { CuttingOverlay(it) }
                             if (tall) {
                                 Row(Modifier.align(Alignment.TopEnd).padding(10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -392,8 +510,48 @@ internal fun BannerShows(
                     }
                 }
             }
-            val c = cards.getOrNull(focusedIndex)
+            val c = cards.getOrNull(settled(focusedIndex))
             if (c != null) ShowPanel(c, c.artId()?.let { art[it] }, nextRecording(c.name, schedule), Modifier.width(panelWidth).fillMaxHeight().padding(bottom = 18.dp))
+        }
+    }
+}
+
+/** The letters the shows start with, down the left: resting on one shows its shows, OK or ► goes to the first. */
+@Composable
+private fun LetterStrip(
+    letters: List<Char>,
+    current: Char?,
+    letterAt: Map<Char, FocusRequester>,
+    bannerAt: Map<Char, FocusRequester>,
+    onRest: (Char) -> Unit,
+) {
+    LazyColumn(
+        Modifier.width(40.dp).fillMaxHeight(),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+        contentPadding = PaddingValues(vertical = 8.dp),
+    ) {
+        items(letters.size) { i ->
+            val l = letters[i]
+            Surface(
+                onClick = { bannerAt[l]?.requestFocus() },
+                modifier =
+                    Modifier
+                        .size(width = 36.dp, height = 28.dp)
+                        .focusRequester(letterAt.getValue(l))
+                        .focusProperties { bannerAt[l]?.let { right = it } }
+                        .onFocusChangedCompat { if (it) onRest(l) },
+                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(6.dp)),
+                colors =
+                    ClickableSurfaceDefaults.colors(
+                        containerColor = if (l == current) Jc.Panel2 else Color.Transparent,
+                        focusedContainerColor = Jc.FocusFill,
+                        contentColor = if (l == current) Jc.Text else Jc.Muted,
+                        focusedContentColor = Jc.Text,
+                    ),
+                scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+            ) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(l.toString(), fontSize = 15.sp, fontWeight = FontWeight.Bold) }
+            }
         }
     }
 }
@@ -634,6 +792,8 @@ internal fun BannerShow(
             next = nextRecording(show.name, schedule),
             entry = entry,
             remembered = lastSeason,
+            onPlay = { onPlay(it.id) },
+            onMoved = { reload++ },
             onOpen = { b ->
                 lastSeason = b.key
                 if (b.recordings.isNotEmpty()) {
@@ -685,6 +845,8 @@ private fun SeasonBanners(
     next: String?,
     entry: FocusRequester,
     remembered: String?,
+    onPlay: (EpisodeEntry) -> Unit,
+    onMoved: () -> Unit,
     onOpen: (SeasonBlock) -> Unit,
 ) {
     // Back from a season: that one. First time: the newest season with something new recorded, else
@@ -723,6 +885,7 @@ private fun SeasonBanners(
                             Box(Modifier.fillMaxSize()) {
                                 BannerArt(artId, art, show.name, tall, label = b.title.uppercase(), backdrop = i)
                                 val unwatched = b.recordings.count { !it.played }
+                                if (b.recordings.isNotEmpty()) WatchedLine((b.recordings.size - unwatched).toFloat() / b.recordings.size)
                                 if (tall && b.recordings.isNotEmpty()) {
                                     Row(Modifier.align(Alignment.TopEnd).padding(10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         if (b.recordings.any { it.recording }) Pill("● Recording", Jc.Recording)
@@ -748,29 +911,46 @@ private fun SeasonBanners(
                         }
                     }
                 }
-                blocks.getOrNull(focusedIndex)?.let { b ->
-                    SeasonPanel(show, art, b, next, Modifier.width(panelWidth).fillMaxHeight().padding(bottom = 18.dp))
+                blocks.getOrNull(settled(focusedIndex))?.let { b ->
+                    SeasonPanel(show, art, b, next, onPlay, onMoved, Modifier.width(panelWidth).fillMaxHeight().padding(bottom = 18.dp))
                 }
             }
         }
     }
 }
 
-/** The focused season: its poster (the show's where it has none) and what's recorded of it. */
+/**
+ * The focused season: its poster (the show's where it has none), its description, how much is
+ * watched, where its recordings are and their size, the next one to watch (with Play), the next
+ * recording, and "Move to archive…" for those still in the live folder.
+ */
 @Composable
 private fun SeasonPanel(
     show: RecordingCard,
     art: ShowArt?,
     b: SeasonBlock,
     next: String?,
+    onPlay: (EpisodeEntry) -> Unit,
+    onMoved: () -> Unit,
     modifier: Modifier,
 ) {
+    val scope = rememberCoroutineScope()
+    val rights = deviceRights()
+    val ids = b.recordings.map { it.id }
+    val sizesAsk = remember(ids) { Ask("seasonSizes:${ids.hashCode()}") { Jdvr.backend.fileSizes(ids) } }
+    var sizes by remember(ids) { mutableStateOf(Answers.peek(sizesAsk)) }
+    LaunchedEffect(ids) { if (ids.isNotEmpty()) sizes = Answers.get(sizesAsk) ?: sizes }
+    var note by remember(b.key) { mutableStateOf<String?>(null) }
+    var picking by remember(b.key) { mutableStateOf<com.mackandall.jdvr.data.ArchiveChoices?>(null) }
+    val live = b.recordings.filter { !it.inArchive }
+    val nextUp = b.recordings.firstOrNull { !it.played }
     Column(
         modifier.background(Jc.Panel.seeThrough(0.9f), RoundedCornerShape(12.dp)).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         val showId = show.artId()
+        // Gives way to the lines below: the poster shrinks rather than the facts going.
         AsyncImage(
             model = b.server?.id?.let { Jdvr.backend.imageUrl(it, 420) } ?: showId?.let { i -> art?.posterTag?.let { Jdvr.backend.artUrl(i, "Primary", it, 300) } ?: Jdvr.backend.imageUrl(i, 420) },
             contentDescription = null,
@@ -779,19 +959,70 @@ private fun SeasonPanel(
         )
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(b.title, color = Jc.Text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-            val watched = b.recordings.count { it.played }
-            val facts =
-                listOfNotNull(
-                    if (b.recordings.isEmpty()) "Not recorded" else plural(b.recordings.size, "recording"),
-                    b.recordings.takeIf { it.isNotEmpty() }?.let { "$watched watched" },
-                    b.server?.childCount?.let { plural(it, "episode") + " on the server" },
-                    b.server?.year?.let { "Aired $it" },
-                )
-            // One a line: "7 episodes on the server" doesn't fit half the panel.
-            facts.forEach { Text(it, color = Jc.Text, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            b.server?.overview?.takeIf { it.isNotBlank() }?.let { Text(it, color = Jc.Muted, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+            if (b.recordings.isNotEmpty()) {
+                val watched = b.recordings.count { it.played }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("$watched of ${b.recordings.size} watched", color = Jc.Text, fontSize = 13.sp, maxLines = 1)
+                    Box(Modifier.weight(1f).height(5.dp).clip(RoundedCornerShape(3.dp)).background(Jc.Panel2)) {
+                        Box(Modifier.fillMaxWidth(watched.toFloat() / b.recordings.size).fillMaxHeight().background(Jc.Focus))
+                    }
+                }
+            } else {
+                Text("Not recorded", color = Jc.Text, fontSize = 13.sp)
+            }
+            listOfNotNull(
+                b.server?.childCount?.let { plural(it, "episode") + " on the server" + (b.server.year?.let { y -> " · aired $y" } ?: "") },
+                b.recordings.takeIf { it.isNotEmpty() }?.let { recs ->
+                    val where =
+                        when {
+                            recs.all { it.inArchive } -> "In the archive"
+                            recs.none { it.inArchive } -> "In the live folder"
+                            else -> "Live folder and archive"
+                        }
+                    val bytes = sizes?.let { m -> recs.sumOf { m[it.id] ?: 0L } } ?: 0L
+                    where + if (bytes > 0) " · %.1f GB".format(bytes / 1e9) else ""
+                },
+            ).forEach { Text(it, color = Jc.Text, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             if (b.recordings.isEmpty()) Text("OK opens this season in the library.", color = Jc.Muted, fontSize = 13.sp)
-            next?.let { FactLines(emptyList(), it) }
+            FactLines(listOfNotNull(nextUp?.let { "Next up" to listOfNotNull(it.episode?.let { n -> "E$n" }, it.cleanName()).joinToString(" · ") }), next)
+            note?.let { Text(it, color = Jc.Amber, fontSize = 13.sp, maxLines = 2) }
+            if (nextUp != null || (rights.archive && live.isNotEmpty() && !Jdvr.isNextPvr)) {
+                Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    nextUp?.let { e -> Button("Play " + (e.episode?.let { "E$it" } ?: "next"), primary = true) { onPlay(e) } }
+                    if (rights.archive && live.isNotEmpty() && !Jdvr.isNextPvr) {
+                        Button("Move to archive…") {
+                            scope.launch {
+                                // Where it can go: asked of the first one (they're one show, so the same places).
+                                val choices = attempt { Jdvr.backend.archiveChoices(live.first().id) }
+                                if (choices == null || !choices.isRecording) {
+                                    note = "Moving needs JellyDVR Space and an administrator."
+                                    return@launch
+                                }
+                                val bytes = sizes?.let { m -> live.sumOf { m[it.id] ?: 0L } } ?: 0L
+                                picking = choices.copy(count = live.size, bytes = if (bytes > 0) bytes else choices.bytes, name = "${show.name} · ${b.title}")
+                            }
+                        }
+                    }
+                }
+            }
         }
+    }
+    picking?.let { choices ->
+        ArchivePicker(
+            choices,
+            onPick = { t ->
+                picking = null
+                scope.launch {
+                    var moving = 0
+                    live.forEach { e -> if (attempt { Jdvr.backend.archive(e.id, t.path) } != null) moving++ }
+                    note = if (moving == 0) "Couldn't move them." else "Moving " + plural(moving, "recording") + " to the archive…"
+                    MoveWatcher.kick()
+                    onMoved()
+                }
+            },
+            onDismiss = { picking = null },
+        )
     }
 }
 
@@ -841,7 +1072,7 @@ private fun SeasonRecordings(
                 ) {
                     itemsIndexed(list, key = { _, e -> e.id }) { i, e ->
                         val isFocused = e.id == focusedId
-                        val h by animateDpAsState(if (isFocused) 62.dp else 44.dp, tween(140), label = "row height")
+                        val h = grow(isFocused, 62.dp, 44.dp)
                         Surface(
                             onClick = { onPlay(e) },
                             onLongClick = onHold?.let { hold -> { hold(e) } },
@@ -856,8 +1087,8 @@ private fun SeasonRecordings(
                                     .then(onHold?.let { hold -> Modifier.onMenuKey { hold(e) } } ?: Modifier),
                             shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
                             colors = ClickableSurfaceDefaults.colors(containerColor = Jc.Panel.seeThrough(0.85f), focusedContainerColor = Jc.FocusFill, contentColor = Jc.Text, focusedContentColor = Jc.Text),
-                            border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(3.dp, Jc.Focus))),
-                            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
+                            border = bannerBorder(),
+                            scale = ClickableSurfaceDefaults.scale(focusedScale = if (Jdvr.prefs.bannerMotion == Prefs.SMOOTH) 1.02f else 1f),
                         ) {
                             Row(Modifier.fillMaxSize().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                                 Text(
@@ -912,6 +1143,7 @@ private fun RecordingPanel(
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).background(Jc.Panel2),
         )
+        CommercialMap(e, more)
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             e.seasonEpisode?.let { Text(it, color = Jc.Muted, fontSize = 14.sp, modifier = Modifier.padding(bottom = 2.dp)) }
             Text(e.cleanName(), color = Jc.Text, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -944,5 +1176,35 @@ private fun ColumnScope.RecordingPills(e: EpisodeEntry) {
         e.commercials?.let { label -> commercialColor(e.commercialState).let { (color, dark) -> Pill("✂ $label", color, dark) } }
         if (e.partial) Pill("Partial" + (e.partialMinutes?.let { " · $it min" } ?: ""), Jc.Amber, dark = true)
         if (e.archived) Pill("Archive", Jc.Panel2)
+    }
+}
+
+/** Where Comskip found the breaks in a recording: amber marks along a bar as long as the recording. */
+@Composable
+private fun CommercialMap(
+    e: EpisodeEntry,
+    more: LibItem?,
+) {
+    val ask = remember(e.id) { Ask("bannerSegments:${e.id}") { Jdvr.backend.segments(e.id) } }
+    var segments by remember(e.id) { mutableStateOf(Answers.peek(ask)) }
+    LaunchedEffect(e.id) { segments = Answers.get(ask) ?: segments }
+    val ads = segments.orEmpty().filter { it.type.equals("Commercial", ignoreCase = true) && it.endMs > it.startMs }
+    if (ads.isEmpty()) return
+    val runtime = maxOf((e.runtimeMin ?: more?.runtimeMin ?: 0L) * 60_000L, ads.maxOf { it.endMs })
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        BoxWithConstraints(Modifier.weight(1f).height(7.dp).clip(RoundedCornerShape(4.dp)).background(Jc.Panel2)) {
+            val w = maxWidth
+            ads.forEach { a ->
+                Box(
+                    Modifier
+                        .padding(start = w * (a.startMs.toFloat() / runtime))
+                        .width((w * ((a.endMs - a.startMs).toFloat() / runtime)).coerceAtLeast(2.dp))
+                        .fillMaxHeight()
+                        .background(Jc.Amber),
+                )
+            }
+        }
+        val minutes = (ads.sumOf { it.endMs - it.startMs } + 30_000L) / 60_000L // as Comskip's badge rounds
+        Text(plural(ads.size, "break") + " · $minutes min", color = Jc.Muted, fontSize = 12.sp, maxLines = 1)
     }
 }

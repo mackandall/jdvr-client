@@ -672,7 +672,7 @@ class JellyfinBackend private constructor(
     override suspend fun seasons(seriesId: UUID): List<LibItem> =
         io {
             api.tvShowsApi
-                .getSeasons(seriesId = seriesId, userId = Jdvr.userId, fields = listOf(ItemFields.CHILD_COUNT), enableUserData = true)
+                .getSeasons(seriesId = seriesId, userId = Jdvr.userId, fields = listOf(ItemFields.CHILD_COUNT, ItemFields.OVERVIEW), enableUserData = true)
                 .content.items
                 // A season's number is its own index (toLibItem reads an episode's parent's).
                 .map { toLibItem(it).copy(season = it.indexNumber, episode = null, childCount = it.childCount) }
@@ -776,6 +776,16 @@ class JellyfinBackend private constructor(
                         )
                     }
             }.associateBy { it.id }
+        }
+
+    override suspend fun fileSizes(ids: List<UUID>): Map<UUID, Long> =
+        io {
+            ids.distinct().chunked(40).flatMap { part ->
+                api.itemsApi
+                    .getItems(userId = Jdvr.userId, ids = part, fields = listOf(ItemFields.MEDIA_SOURCES))
+                    .content.items
+                    .mapNotNull { d -> d.mediaSources?.firstOrNull()?.size?.let { d.id to it } }
+            }.toMap()
         }
 
     override fun artUrl(
