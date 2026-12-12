@@ -120,7 +120,7 @@ fun LibraryScreen(
 
         s != null -> {
             BackHandler { if (cameForItem) onLeave() else show = null }
-            ShowPage(s, refresh, onPlay)
+            ShowPage(s, refresh, onPlay, banner = Jdvr.prefs.libraryBanner(library.id.toString()))
         }
 
         else -> {
@@ -253,6 +253,9 @@ private fun LibraryGrid(
             Text(library.name, color = Jc.Title, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
             if (total >= 0) Text("$total", color = Jc.Muted, fontSize = 15.sp)
             Box(Modifier.weight(1f))
+            // Banners or posters, per library (until changed here: as Recorded Shows).
+            val banner = Jdvr.prefs.libraryBanner(library.id.toString())
+            Button(if (banner) "View: Banners" else "View: Posters") { Jdvr.prefs.changeLibraryView(library.id.toString(), !banner) }
             Button(if (newest) "Recently added" else "A–Z") { Jdvr.prefs.changeLibraryNewest(library.id.toString(), !newest) }
         }
         Spacer(12)
@@ -265,7 +268,7 @@ private fun LibraryGrid(
                 Text("Nothing in this library.", color = Jc.Muted, fontSize = 16.sp)
             }
 
-            Jdvr.prefs.recordingsView == com.mackandall.jdvr.data.Prefs.BANNER -> {
+            Jdvr.prefs.libraryBanner(library.id.toString()) -> {
                 // Banner chosen for Recorded Shows: libraries as banners too.
                 LibraryBanners(
                     items = items,
@@ -463,9 +466,10 @@ internal fun ShowPage(
     onPlay: (PlayRecording) -> Unit,
     // Opened at this season (from a recorded show's "More seasons on the server").
     startSeason: Int? = null,
+    // Seasons and episodes as banners: Recorded Shows' view, or the library's own when opened from one.
+    banner: Boolean = Jdvr.prefs.recordingsView == com.mackandall.jdvr.data.Prefs.BANNER,
 ) {
-    // Banner chosen for Recorded Shows: every show's seasons and episodes as banners too.
-    if (Jdvr.prefs.recordingsView == com.mackandall.jdvr.data.Prefs.BANNER) {
+    if (banner) {
         LibraryBannerShow(show, refresh, onPlay, startSeason)
         return
     }

@@ -279,11 +279,11 @@ fun RecordedShowsScreen(
                 Button(
                     when {
                         byDate -> "View: By date"
-                        banner -> "View: Banner"
-                        else -> "View: By show"
+                        banner -> "View: Banners"
+                        else -> "View: Posters"
                     },
                 ) {
-                    // By show → By date → Banner → By show.
+                    // Posters → By date → Banners → Posters.
                     Jdvr.prefs.changeRecordingsView(
                         when {
                             byDate -> Prefs.BANNER

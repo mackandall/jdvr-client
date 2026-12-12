@@ -206,6 +206,23 @@ class Prefs(
         p.edit().putStringSet("newestLibraries", newestLibraries).apply()
     }
 
+    /** A library's own view ("banner" or "shows", by library id); a library not listed follows Recorded Shows. */
+    var libraryViews by mutableStateOf(
+        p.getStringSet("libraryViews", emptySet()).orEmpty().mapNotNull { e -> e.split('=', limit = 2).takeIf { it.size == 2 }?.let { it[0] to it[1] } }.toMap(),
+    )
+        private set
+
+    /** Whether a library shows banners: its own choice, else Recorded Shows' (posters for By date). */
+    fun libraryBanner(libraryId: String): Boolean = (libraryViews[libraryId] ?: recordingsView) == BANNER
+
+    fun changeLibraryView(
+        libraryId: String,
+        banner: Boolean,
+    ) {
+        libraryViews = libraryViews + (libraryId to if (banner) BANNER else SHOWS)
+        p.edit().putStringSet("libraryViews", libraryViews.map { (k, v) -> "$k=$v" }.toSet()).apply()
+    }
+
     /** Recorded Shows: "current" (the live recordings folder), "archived", or "all". */
     var recordingsFilter by mutableStateOf(p.getString("recordingsFilter", CURRENT) ?: CURRENT)
 

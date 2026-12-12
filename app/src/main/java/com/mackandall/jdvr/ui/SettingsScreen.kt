@@ -478,7 +478,7 @@ fun SettingsScreen(
             ) { prefs.changeMoreSeasons(it) }
             Options(
                 label = "Banner view: beside the list",
-                help = "Recorded Shows' Banner view (View: Banner): the focused show's wide picture with its facts in a grid, or its poster with the facts beside it.",
+                help = "Recorded Shows' Banner view (View: Banners): the focused show's wide picture with its facts in a grid, or its poster with the facts beside it.",
                 options = listOf(Opt(Prefs.WIDE, "Wide picture"), Opt(Prefs.POSTER, "Poster")),
                 selected = prefs.bannerPanel,
             ) { prefs.changeBannerPanel(it) }
