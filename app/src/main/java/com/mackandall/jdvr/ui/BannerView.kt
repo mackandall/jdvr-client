@@ -774,8 +774,7 @@ internal fun BannerShow(
             onFocused = { lastEpisode = it.id },
             onPlay = { onPlay(it.id) },
             onInfo = { info = it.id },
-            // Library episodes aren't recordings: no recording menu for them.
-            onHold = if (!holdEnabled || open.fromLibrary) null else { e -> holdOk(menu = { quick = e }, details = { info = e.id }) },
+            onHold = if (!holdEnabled) null else { e -> holdOk(menu = { quick = e }, details = { info = e.id }) },
             onToggleWatched = { e ->
                 scope.launch {
                     attempt { Jdvr.backend.setPlayed(e.id, !e.played) } ?: return@launch
@@ -846,6 +845,121 @@ internal fun BannerShow(
     }
 }
 
+/**
+ * A library show in the Banner view (from Libraries, Search, a person's page…): the same pages as a
+ * recorded show, every season as a banner with its episodes from the library.
+ */
+@Composable
+internal fun LibraryBannerShow(
+    show: LibItem,
+    refresh: Int,
+    onPlay: (com.mackandall.jdvr.PlayRecording) -> Unit,
+    startSeason: Int? = null,
+) {
+    val card = remember(show.id) { RecordingCard(type = "Series", id = show.id.toString(), name = show.name) }
+    val artAsk = remember(show.id) { showArtAsk(listOf(show.id)) }
+    var art by remember { mutableStateOf(Answers.peek(artAsk)?.get(show.id)) }
+    LaunchedEffect(show.id) { art = Answers.get(artAsk)?.get(show.id) ?: art }
+    var reload by remember { mutableStateOf(0) }
+    var blocks by remember { mutableStateOf<List<SeasonBlock>?>(null) }
+    LaunchedEffect(show.id, refresh, reload) {
+        val seasons = attempt { Jdvr.backend.seasons(show.id) }.orEmpty()
+        val eps =
+            attempt { Jdvr.backend.episodes(show.id, null) }
+                ?.map { EpisodeEntry(it.id, it.name, it.season, it.episode, it.played, it.resumeMs, it.runtimeMin, it.overview) }
+                ?.let { withCommercialBadges(it) }
+                .orEmpty()
+        val byNumber = eps.groupBy { it.season }
+        blocks =
+            (seasons.filter { it.season != null }.map { SeasonBlock(it.season, byNumber[it.season].orEmpty(), it, fromLibrary = true) } +
+                byNumber.filterKeys { n -> seasons.none { it.season == n } }.map { (n, list) -> SeasonBlock(n, list, null, fromLibrary = true) })
+                .filter { it.recordings.isNotEmpty() }
+                .sortedWith(compareBy({ it.number == null }, { it.number ?: 0 }))
+    }
+    var schedule by remember { mutableStateOf(Answers.peek(bannerScheduleAsk)) }
+    LaunchedEffect(Unit) { schedule = Answers.get(bannerScheduleAsk) ?: schedule }
+    val scope = rememberCoroutineScope()
+    val entry = remember { FocusRequester() }
+    var opened by remember { mutableStateOf<String?>(null) }
+    var lastSeason by remember { mutableStateOf(startSeason?.toString()) }
+    var lastEpisode by remember { mutableStateOf<UUID?>(null) }
+    var info by remember { mutableStateOf<UUID?>(null) }
+    var quick by remember { mutableStateOf<EpisodeEntry?>(null) }
+
+    info?.let { id ->
+        BackHandler {
+            info = null
+            reload++
+        }
+        DetailsPage(id, refresh, onPlay = onPlay, actions = { det, say ->
+            RecordingActions(det.item.id, say, manage = det.location == LIVE_FOLDER, canDelete = det.canDelete, place = det.location) {
+                info = null
+                reload++
+            }
+        })
+        return
+    }
+    val list = blocks
+    if (list == null || list.isEmpty()) {
+        Column(Modifier.padding(start = 28.dp, top = 24.dp)) {
+            Text(show.name, color = Jc.Title, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(12)
+            Text(if (list == null) "Loading…" else "No episodes of this show in the library.", color = Jc.Muted, fontSize = 16.sp)
+        }
+        return
+    }
+    val single = list.size == 1
+    val open = if (single) list[0] else list.firstOrNull { it.key == opened }
+    if (open != null) {
+        if (!single) BackHandler { opened = null }
+        SeasonRecordings(
+            show = card,
+            block = open,
+            entry = entry,
+            remembered = lastEpisode,
+            onFocused = { lastEpisode = it.id },
+            onPlay = { onPlay(com.mackandall.jdvr.PlayRecording(it.id)) },
+            onInfo = { info = it.id },
+            onHold = if (!holdEnabled) null else { e -> holdOk(menu = { quick = e }, details = { info = e.id }) },
+            onToggleWatched = { e ->
+                scope.launch {
+                    attempt { Jdvr.backend.setPlayed(e.id, !e.played) }
+                    reload++
+                }
+            },
+        )
+    } else {
+        SeasonBanners(
+            show = card,
+            art = art,
+            blocks = list,
+            next = nextRecording(show.name, schedule),
+            entry = entry,
+            remembered = lastSeason,
+            onPlay = { onPlay(com.mackandall.jdvr.PlayRecording(it.id)) },
+            onMoved = { reload++ },
+            onOpen = { b ->
+                lastSeason = b.key
+                lastEpisode = null
+                opened = b.key
+            },
+        )
+    }
+    quick?.let { q ->
+        QuickActions(
+            itemId = q.id,
+            onPlay = { fromStart -> onPlay(com.mackandall.jdvr.PlayRecording(q.id, startMs = if (fromStart) 0L else null)) },
+            onDetails = { info = q.id },
+            onChanged = { reload++ },
+            onDismiss = {
+                quick = null
+                reload++
+            },
+            extra = { det, say, done -> RecordingActions(det.item.id, say, tools = false, manage = det.location == LIVE_FOLDER, canDelete = det.canDelete, place = det.location, onDeleted = done) },
+        )
+    }
+}
+
 @Composable
 private fun PageHeader(
     title: String,
@@ -873,8 +987,10 @@ private fun SeasonBanners(
 ) {
     // Back from a season: that one. First time: the newest season with something new recorded, else
     // the newest with recordings (not season 1 of a show only its latest season was recorded of).
+    // A library show (watched in order): the first season with something unwatched.
     val start =
         blocks.indexOfFirst { it.key == remembered }.takeIf { it >= 0 }
+            ?: blocks.indexOfFirst { b -> b.fromLibrary && b.recordings.any { !it.played } }.takeIf { it >= 0 }
             ?: blocks.indexOfLast { b -> b.recordings.any { !it.played } }.takeIf { it >= 0 }
             ?: blocks.indexOfLast { it.recordings.isNotEmpty() }.coerceAtLeast(0)
     var focusedKey by remember { mutableStateOf(blocks[start].key) }
@@ -883,12 +999,17 @@ private fun SeasonBanners(
     LaunchedEffect(Unit) { entry.focusSoon(withinMs = 2000) }
     val recordings = blocks.sumOf { it.recordings.size }
     val onServer = blocks.count { it.recordings.isEmpty() }
+    val library = blocks.all { it.fromLibrary }
     val artId = show.artId()
     Column(Modifier.fillMaxSize().padding(start = 28.dp, top = 22.dp, end = 28.dp)) {
         PageHeader(
             show.name,
             null,
-            "Seasons · " + plural(recordings, "recording") + (if (onServer > 0) " · $onServer more on the server" else ""),
+            if (library) {
+                plural(blocks.size, "season") + " · " + plural(recordings, "episode") + " · " + "${blocks.sumOf { b -> b.recordings.count { it.played } }} watched"
+            } else {
+                "Seasons · " + plural(recordings, "recording") + (if (onServer > 0) " · $onServer more on the server" else "")
+            },
         )
         Spacer(12)
         BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -913,14 +1034,14 @@ private fun SeasonBanners(
                                         if (b.recordings.any { it.recording }) Pill("● Recording", Jc.Recording)
                                         val scanned = b.recordings.count { it.commercialState != null && it.commercialState != "scanning" }
                                         if (scanned > 0) Pill("✂ $scanned/${b.recordings.size} scanned", Jc.Green)
-                                        if (unwatched > 0) Pill("$unwatched new", Jc.FocusFill)
+                                        if (unwatched > 0) Pill(if (b.fromLibrary) "$unwatched unwatched" else "$unwatched new", Jc.FocusFill)
                                     }
                                 }
                                 Text(
                                     if (b.recordings.isEmpty()) {
                                         "On the server · " + plural(b.server?.childCount ?: 0, "episode")
                                     } else {
-                                        plural(b.recordings.size, "recording") + if (!tall && unwatched > 0) " · $unwatched new" else ""
+                                        plural(b.recordings.size, if (b.fromLibrary) "episode" else "recording") + if (!tall && unwatched > 0) " · $unwatched " + (if (b.fromLibrary) "unwatched" else "new") else ""
                                     },
                                     color = Color.White,
                                     fontSize = if (tall) 15.sp else 13.sp,
@@ -964,7 +1085,8 @@ private fun SeasonPanel(
     LaunchedEffect(ids) { if (ids.isNotEmpty()) sizes = Answers.get(sizesAsk) ?: sizes }
     var note by remember(b.key) { mutableStateOf<String?>(null) }
     var picking by remember(b.key) { mutableStateOf<com.mackandall.jdvr.data.ArchiveChoices?>(null) }
-    val live = b.recordings.filter { !it.inArchive }
+    // Library episodes: not recordings, so nothing to move.
+    val live = if (b.fromLibrary) emptyList() else b.recordings.filter { !it.inArchive }
     val nextUp = b.recordings.firstOrNull { !it.played }
     Column(
         modifier.background(Jc.Panel.seeThrough(0.9f), RoundedCornerShape(12.dp)).padding(16.dp),
@@ -994,8 +1116,16 @@ private fun SeasonPanel(
                 Text("Not recorded", color = Jc.Text, fontSize = 13.sp)
             }
             listOfNotNull(
-                b.server?.childCount?.let { plural(it, "episode") + " on the server" + (b.server.year?.let { y -> " · aired $y" } ?: "") },
-                b.recordings.takeIf { it.isNotEmpty() }?.let { recs ->
+                if (b.fromLibrary) {
+                    b.server?.year?.let { "Aired $it" }
+                } else {
+                    b.server?.childCount?.let { plural(it, "episode") + " on the server" + (b.server.year?.let { y -> " · aired $y" } ?: "") }
+                },
+                b.recordings.takeIf { it.isNotEmpty() && b.fromLibrary }?.let { recs ->
+                    val bytes = sizes?.let { m -> recs.sumOf { m[it.id] ?: 0L } } ?: 0L
+                    if (bytes > 0) "%.1f GB".format(bytes / 1e9) else null
+                },
+                b.recordings.takeIf { it.isNotEmpty() && !b.fromLibrary }?.let { recs ->
                     val where =
                         when {
                             recs.all { it.inArchive } -> "In the archive"

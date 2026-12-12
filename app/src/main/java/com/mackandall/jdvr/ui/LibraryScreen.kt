@@ -449,6 +449,11 @@ internal fun ShowPage(
     // Opened at this season (from a recorded show's "More seasons on the server").
     startSeason: Int? = null,
 ) {
+    // Banner chosen for Recorded Shows: every show's seasons and episodes as banners too.
+    if (Jdvr.prefs.recordingsView == com.mackandall.jdvr.data.Prefs.BANNER) {
+        LibraryBannerShow(show, refresh, onPlay, startSeason)
+        return
+    }
     var episodes by remember { mutableStateOf<List<EpisodeEntry>?>(null) }
     var reload by remember { mutableIntStateOf(0) }
     var episodeInfo by remember { mutableStateOf<UUID?>(null) }
