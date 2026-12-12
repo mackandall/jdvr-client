@@ -641,11 +641,14 @@ private fun TilesView(
                         Text(seasonTitle(season), color = Jc.Muted, fontSize = 15.sp, modifier = Modifier.padding(vertical = 6.dp))
                     }
                 }
-                subtitle?.let { Text(it, color = Jc.Muted, fontSize = 13.sp, maxLines = 1, modifier = Modifier.padding(end = 8.dp)) }
                 LocalShowActions.current?.let { Button("Show actions", onClick = it) }
                 Button("View: Tiles") { Jdvr.prefs.changeEpisodeView(Prefs.LIST) }
             }
-            Text(title, color = Jc.Text, fontSize = 32.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 36.dp))
+            // The year, rating and count beside the title, leaving the top row to the season tabs.
+            Row(Modifier.padding(horizontal = 36.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Text(title, color = Jc.Text, fontSize = 32.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                subtitle?.let { Text(it, color = Jc.Muted, fontSize = 13.sp, maxLines = 1, modifier = Modifier.padding(bottom = 7.dp)) }
+            }
 
             // The focused episode.
             Column(Modifier.padding(horizontal = 36.dp).fillMaxWidth(0.62f).height(128.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
