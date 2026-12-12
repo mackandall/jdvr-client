@@ -615,6 +615,11 @@ private fun TilesView(
     }
     val artId = backdrop ?: artFor?.takeIf { Jdvr.isNextPvr }
 
+    // Back on the episode row from below, the page goes back to the top: scrolling only far
+    // enough to show the row would leave the title and the focused episode cut off.
+    val pageScroll = androidx.compose.foundation.rememberScrollState()
+    LaunchedEffect(rowHasFocus) { if (rowHasFocus) pageScroll.animateScrollTo(0) }
+
     Box(Modifier.fillMaxSize()) {
         FadingBackdrop(
             artId,
@@ -623,7 +628,7 @@ private fun TilesView(
             strength = 0.85f,
         )
         Column(
-            Modifier.fillMaxSize().verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(top = 14.dp, bottom = 30.dp),
+            Modifier.fillMaxSize().verticalScroll(pageScroll).padding(top = 14.dp, bottom = 30.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             // Season tabs and the view switch.
