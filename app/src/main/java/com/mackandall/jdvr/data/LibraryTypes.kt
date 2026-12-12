@@ -88,3 +88,28 @@ fun letterOf(name: String?): String {
             ?.uppercaseChar()
     return if (c != null && c in 'A'..'Z') c.toString() else "#"
 }
+
+/**
+ * A show's (or a recording's) artwork and facts for the Banner view, from one batch request: which
+ * pictures it has (by their tags) and what the info panel lists.
+ */
+data class ShowArt(
+    val id: UUID,
+    val logoTag: String?,
+    val bannerTag: String?,
+    val thumbTag: String?,
+    val posterTag: String?,
+    // Every backdrop's tag, by index (a season can take its own one).
+    val backdropTags: List<String>,
+    val genres: List<String>,
+    val studio: String?,
+    val overview: String?,
+    val year: Int?,
+    val endYear: Int?,
+    // "Continuing" or "Ended", for a show.
+    val status: String?,
+    val rating: Float?,
+    val officialRating: String?,
+    // A show's seasons on the server.
+    val seasons: Int?,
+)

@@ -106,7 +106,11 @@ fun RecordedShowsScreen(
     var quickLine by remember { mutableStateOf<UUID?>(null) }
     // The list by date needs a newer Episode History; without it, the cards.
     var noDateList by remember { mutableStateOf(false) }
-    val byDate = (visit?.view ?: Jdvr.prefs.recordingsView) == Prefs.BY_DATE && !noDateList
+    // SageTV's "All Recordings" asks for the shows: the banners when they're the chosen way to show them.
+    val view = visit?.view?.takeUnless { it == Prefs.SHOWS && Jdvr.prefs.recordingsView == Prefs.BANNER } ?: Jdvr.prefs.recordingsView
+    val byDate = view == Prefs.BY_DATE && !noDateList
+    // A banner per show (not on a plain server, whose cards are single recordings without Episode History).
+    val banner = view == Prefs.BANNER && !plain
     val unwatchedOnly = visit?.unwatched == true
 
     // NextPVR has no archive: always its recordings (whatever was picked on a Jellyfin server).
@@ -168,6 +172,16 @@ fun RecordedShowsScreen(
     var returnTo by remember { mutableStateOf<String?>(null) }
     val back = remember { FocusRequester() }
     val gridState = rememberLazyGridState()
+    val bannerState = androidx.compose.foundation.lazy.rememberLazyListState()
+    // The Banner view's artwork and facts for the cards (one request; kept like the cards).
+    var art by remember { mutableStateOf<Map<UUID, com.mackandall.jdvr.data.ShowArt>>(emptyMap()) }
+    LaunchedEffect(banner, cards) {
+        val ids = cards.orEmpty().mapNotNull { it.artId() }
+        if (!banner || ids.isEmpty()) return@LaunchedEffect
+        val ask = showArtAsk(ids)
+        Answers.peek(ask)?.let { art = it }
+        Answers.get(ask)?.let { art = it }
+    }
 
     details?.let { id ->
         // The list behind is loaded again: what was done on the page (a stop, a scan) shows.
@@ -194,7 +208,11 @@ fun RecordedShowsScreen(
                 reloadCards++
             }
         }
-        ShowEpisodes(show, entry, filter, refresh, onPlay, onPlayItem)
+        if (banner) {
+            BannerShow(show, show.artId()?.let { art[it] }, entry, filter, refresh, onPlay, onPlayItem)
+        } else {
+            ShowEpisodes(show, entry, filter, refresh, onPlay, onPlayItem)
+        }
         return
     }
 
@@ -250,8 +268,21 @@ fun RecordedShowsScreen(
             }
             // Cards per show, or one line per recording by date with its channel.
             if (!plain) {
-                Button(if (byDate) "View: By date" else "View: By show") {
-                    Jdvr.prefs.changeRecordingsView(if (byDate) Prefs.SHOWS else Prefs.BY_DATE)
+                Button(
+                    when {
+                        byDate -> "View: By date"
+                        banner -> "View: Banner"
+                        else -> "View: By show"
+                    },
+                ) {
+                    // By show → By date → Banner → By show.
+                    Jdvr.prefs.changeRecordingsView(
+                        when {
+                            byDate -> Prefs.BANNER
+                            banner -> Prefs.SHOWS
+                            else -> Prefs.BY_DATE
+                        },
+                    )
                     // Only the view: what's shown (Archive, Unwatched) stays.
                     visit = visit?.copy(view = null)
                 }
@@ -313,6 +344,52 @@ fun RecordedShowsScreen(
                     },
                     color = Jc.Muted,
                     fontSize = 16.sp,
+                )
+            }
+
+            banner -> {
+                LaunchedEffect(Unit) {
+                    returnTo?.let { id ->
+                        val index = list.indexOfFirst { it.id == id }
+                        if (index >= 0) {
+                            if (bannerState.layoutInfo.visibleItemsInfo.none { it.index == index }) bannerState.scrollToItem((index - 1).coerceAtLeast(0))
+                            repeat(40) {
+                                if (back.tryFocus()) {
+                                    returnTo = null
+                                    return@LaunchedEffect
+                                }
+                                delay(50)
+                            }
+                        }
+                        returnTo = null
+                        focusedFirst = false
+                    }
+                    if (focusedFirst) return@LaunchedEffect
+                    focusedFirst = true
+                    entry.focusSoon(withinMs = 2000)
+                }
+                BannerShows(
+                    cards = list,
+                    badges = badges,
+                    art = art,
+                    state = bannerState,
+                    entry = entry,
+                    back = back,
+                    returnTo = returnTo,
+                    onFocused = { focusedCard = it.id },
+                    onOpen = { c ->
+                        returnTo = c.id
+                        if (c.type == "Series") openShow = c else details = c.id.toUuid()
+                    },
+                    onHold =
+                        if (!holdEnabled) {
+                            null
+                        } else {
+                            { c ->
+                                returnTo = c.id
+                                holdOk(menu = { quick = c }, details = { if (c.type == "Series") openShow = c else details = c.id.toUuid() })
+                            }
+                        },
                 )
             }
 
@@ -620,7 +697,7 @@ private fun showsAsk(filter: String) =
 private fun cardBadgesAsk(filter: String) = Ask<Map<String, CommercialBadge>>("cardBadges:$filter") { null }
 
 // A show's seasons, across every folder Jellyfin groups it from.
-private fun showSeasonsAsk(showId: String) = Ask("showSeasons:$showId") { showId.toUuid()?.let { Jdvr.backend.seasons(it) } }
+internal fun showSeasonsAsk(showId: String) = Ask("showSeasons:$showId") { showId.toUuid()?.let { Jdvr.backend.seasons(it) } }
 
 /**
  * The show's seasons for "More seasons on the server", or null when the server has nothing of
@@ -645,7 +722,7 @@ private fun moreSeasonsOf(
 }
 
 // A show's recordings, as its page lists them.
-private fun showEpisodesAsk(
+internal fun showEpisodesAsk(
     showId: String,
     filter: String,
 ) = Ask("showRecordings:$showId:$filter") {

@@ -477,6 +477,24 @@ fun SettingsScreen(
                 selected = prefs.moreSeasons,
             ) { prefs.changeMoreSeasons(it) }
             Options(
+                label = "Banner view: beside the list",
+                help = "Recorded Shows' Banner view (View: Banner): the focused show's wide picture with its facts in a grid, or its poster with the facts beside it.",
+                options = listOf(Opt(Prefs.WIDE, "Wide picture"), Opt(Prefs.POSTER, "Poster")),
+                selected = prefs.bannerPanel,
+            ) { prefs.changeBannerPanel(it) }
+            Options(
+                label = "Banner view: focus",
+                help = "Moves down the list as you go, or stays in the middle of the screen while the list scrolls past it.",
+                options = listOf(Opt(Prefs.MOVES, "Moves"), Opt(Prefs.MIDDLE, "Stays in the middle")),
+                selected = prefs.bannerFocus,
+            ) { prefs.changeBannerFocus(it) }
+            Options(
+                label = "Banner view: pictures",
+                help = "Each banner is made from the show's backdrop with its logo on top, which every show with artwork has and stays sharp. Or use the show's own banner picture where it has one (fewer shows have one, and it's smaller).",
+                options = listOf(Opt(false, "Backdrop and logo"), Opt(true, "Show's own banner")),
+                selected = prefs.bannerOwnArt,
+            ) { prefs.changeBannerOwnArt(it) }
+            Options(
                 label = "Commercials",
                 help = "Found by Comskip, also while a programme is still recording.",
                 options = SkipOptions,

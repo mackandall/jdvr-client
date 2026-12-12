@@ -209,9 +209,36 @@ class Prefs(
     /** Recorded Shows: "current" (the live recordings folder), "archived", or "all". */
     var recordingsFilter by mutableStateOf(p.getString("recordingsFilter", CURRENT) ?: CURRENT)
 
-    // Recorded Shows as cards per show (SHOWS) or one line per recording by date (BY_DATE).
+    // Recorded Shows as cards per show (SHOWS), one line per recording by date (BY_DATE), or a banner per show (BANNER).
     var recordingsView by mutableStateOf(p.getString("recordingsView", SHOWS) ?: SHOWS)
         private set
+
+    /** The Banner view's info panel: the show's wide picture ("wide") or its poster ("poster"). */
+    var bannerPanel by mutableStateOf(p.getString("bannerPanel", WIDE) ?: WIDE)
+        private set
+
+    fun changeBannerPanel(v: String) {
+        bannerPanel = v
+        p.edit().putString("bannerPanel", v).apply()
+    }
+
+    /** The Banner view's focus: moves down the list ("moves"), or stays in the middle while the list scrolls ("middle"). */
+    var bannerFocus by mutableStateOf(p.getString("bannerFocus", MOVES) ?: MOVES)
+        private set
+
+    fun changeBannerFocus(v: String) {
+        bannerFocus = v
+        p.edit().putString("bannerFocus", v).apply()
+    }
+
+    /** The Banner view: a show's own banner picture where it has one, rather than its backdrop and logo. */
+    var bannerOwnArt by mutableStateOf(p.getBoolean("bannerOwnArt", false))
+        private set
+
+    fun changeBannerOwnArt(v: Boolean) {
+        bannerOwnArt = v
+        p.edit().putBoolean("bannerOwnArt", v).apply()
+    }
 
     /** A show's episodes: "list" (rows plus the focused episode's details) or "tiles" (web client style). */
     var episodeView by mutableStateOf(p.getString("episodeView", LIST) ?: LIST)
@@ -1130,6 +1157,11 @@ class Prefs(
         const val ALL = "all"
         const val SHOWS = "shows"
         const val BY_DATE = "date"
+        const val BANNER = "banner"
+        const val WIDE = "wide"
+        const val POSTER = "poster"
+        const val MOVES = "moves"
+        const val MIDDLE = "middle"
         const val LIST = "list"
         const val TILES = "tiles"
         const val OPEN = "open"

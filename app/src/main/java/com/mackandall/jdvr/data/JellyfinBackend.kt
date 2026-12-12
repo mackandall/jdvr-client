@@ -745,6 +745,61 @@ class JellyfinBackend private constructor(
 
     override fun backdropUrl(itemId: UUID): String = api.imageApi.getItemImageUrl(itemId, ImageType.BACKDROP, maxWidth = 1920)
 
+    override suspend fun showArt(ids: List<UUID>): Map<UUID, ShowArt> =
+        io {
+            // A few dozen at a time: the ids go in the address.
+            ids.distinct().chunked(40).flatMap { part ->
+                api.itemsApi
+                    .getItems(
+                        userId = Jdvr.userId,
+                        ids = part,
+                        fields = listOf(ItemFields.OVERVIEW, ItemFields.GENRES, ItemFields.STUDIOS, ItemFields.CHILD_COUNT),
+                        enableImageTypes = listOf(ImageType.LOGO, ImageType.BANNER, ImageType.THUMB, ImageType.PRIMARY, ImageType.BACKDROP),
+                    ).content.items
+                    .map { d ->
+                        ShowArt(
+                            id = d.id,
+                            logoTag = d.imageTags?.get(ImageType.LOGO),
+                            bannerTag = d.imageTags?.get(ImageType.BANNER),
+                            thumbTag = d.imageTags?.get(ImageType.THUMB),
+                            posterTag = d.imageTags?.get(ImageType.PRIMARY),
+                            backdropTags = d.backdropImageTags.orEmpty(),
+                            genres = d.genres.orEmpty(),
+                            studio = d.studios?.firstOrNull()?.name,
+                            overview = d.overview?.takeIf { it.isNotBlank() },
+                            year = d.productionYear,
+                            endYear = d.endDate?.year,
+                            status = d.status,
+                            rating = d.communityRating,
+                            officialRating = d.officialRating,
+                            seasons = d.childCount.takeIf { d.type == BaseItemKind.SERIES },
+                        )
+                    }
+            }.associateBy { it.id }
+        }
+
+    override fun artUrl(
+        itemId: UUID,
+        kind: String,
+        tag: String?,
+        maxWidth: Int,
+        index: Int?,
+    ): String? {
+        val type =
+            when (kind.lowercase()) {
+                "logo" -> ImageType.LOGO
+                "banner" -> ImageType.BANNER
+                "backdrop" -> ImageType.BACKDROP
+                "thumb" -> ImageType.THUMB
+                else -> ImageType.PRIMARY
+            }
+        return if (index != null && index > 0) {
+            api.imageApi.getItemImageByIndexUrl(itemId, type, index, maxWidth = maxWidth, tag = tag)
+        } else {
+            api.imageApi.getItemImageUrl(itemId, type, maxWidth = maxWidth, tag = tag)
+        }
+    }
+
     override fun personImageUrl(personId: UUID): String = api.imageApi.getItemImageUrl(personId, ImageType.PRIMARY, maxHeight = 240)
 
     override suspend fun person(id: UUID): PersonDetails =

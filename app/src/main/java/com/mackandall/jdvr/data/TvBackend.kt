@@ -196,6 +196,18 @@ interface TvBackend :
 
     fun backdropUrl(itemId: UUID): String
 
+    /** The Banner view's artwork and facts for these items (shows or recordings); empty where the server can't say. */
+    suspend fun showArt(ids: List<UUID>): Map<UUID, ShowArt> = emptyMap()
+
+    /** One of an item's pictures by kind ("Logo", "Banner", "Backdrop", "Thumb", "Primary") and tag; null where the server can't say. */
+    fun artUrl(
+        itemId: UUID,
+        kind: String,
+        tag: String?,
+        maxWidth: Int,
+        index: Int? = null,
+    ): String? = null
+
     fun personImageUrl(personId: UUID): String
 
     /** A cast or crew member's page (null when the backend has no people). */
