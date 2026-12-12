@@ -22,6 +22,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -407,6 +408,16 @@ internal fun PlayerScreen(
                 else -> if (osdTimed) ui.osdTransport else big.pausedAt != null
             }
         val topBox = Jdvr.prefs.infoBoxTop && !slim
+        // The bar is up while tuning and goes about when the picture starts, just as the codec and
+        // audio badges arrive: when they first come for a channel, it stays 4 s more so they can be read.
+        val hasFormats = formats.video != null || formats.audio != null
+        var tuningEndedAt by remember { mutableLongStateOf(0L) }
+        LaunchedEffect(big.tuning) { if (!big.tuning) tuningEndedAt = System.currentTimeMillis() }
+        LaunchedEffect(channelId, hasFormats) {
+            val now = System.currentTimeMillis()
+            val barUp = big.tuning || now < ui.osdUntil + 1500 || now - tuningEndedAt < 3000
+            if (hasFormats && !ui.anyPanel && barUp) ui.showOsd(4000)
+        }
         if (big.tuning && big.showing && bigExtra == null) TuningFiller(channel)
         if (!ui.miniOpen && !ui.infoOpen && !ui.favouritesOpen && osd && big.showing && topBox) {
             channel?.let { TopInfoBox(it, symbols, info.nowDetails, info.nextUp, Modifier.align(Alignment.TopCenter)) }
