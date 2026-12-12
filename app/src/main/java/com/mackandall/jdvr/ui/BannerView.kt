@@ -669,6 +669,8 @@ private class SeasonBlock(
     val number: Int?,
     val recordings: List<EpisodeEntry>,
     val server: LibItem?,
+    // The season's episodes from the library, listed in place of recordings (a season not recorded).
+    val fromLibrary: Boolean = false,
 ) {
     val key: String get() = number?.toString() ?: "other"
     val title: String
@@ -718,6 +720,8 @@ internal fun BannerShow(
     var info by remember { mutableStateOf<UUID?>(null) }
     var quick by remember { mutableStateOf<EpisodeEntry?>(null) }
     var library by remember { mutableStateOf<Pair<LibItem, Int?>?>(null) }
+    // An unrecorded season opened: its library episodes, on the same page as a season's recordings.
+    var libSeason by remember { mutableStateOf<SeasonBlock?>(null) }
 
     library?.let { (lib, n) ->
         BackHandler {
@@ -759,7 +763,7 @@ internal fun BannerShow(
         ).sortedWith(compareBy({ it.number == null }, { it.number ?: 0 }))
 
     val single = blocks.size == 1 && blocks[0].recordings.isNotEmpty()
-    val open = if (single) blocks[0] else blocks.firstOrNull { it.key == opened }
+    val open = if (single) blocks[0] else libSeason?.takeIf { it.key == opened } ?: blocks.firstOrNull { it.key == opened && it.recordings.isNotEmpty() }
     if (open != null) {
         if (!single) BackHandler { opened = null }
         SeasonRecordings(
@@ -770,11 +774,16 @@ internal fun BannerShow(
             onFocused = { lastEpisode = it.id },
             onPlay = { onPlay(it.id) },
             onInfo = { info = it.id },
-            onHold = if (!holdEnabled) null else { e -> holdOk(menu = { quick = e }, details = { info = e.id }) },
+            // Library episodes aren't recordings: no recording menu for them.
+            onHold = if (!holdEnabled || open.fromLibrary) null else { e -> holdOk(menu = { quick = e }, details = { info = e.id }) },
             onToggleWatched = { e ->
                 scope.launch {
-                    attempt { Jdvr.backend.setPlayed(e.id, !e.played) }
-                    reload++
+                    attempt { Jdvr.backend.setPlayed(e.id, !e.played) } ?: return@launch
+                    if (open.fromLibrary) {
+                        libSeason = SeasonBlock(open.number, open.recordings.map { if (it.id == e.id) it.copy(played = !e.played) else it }, open.server, fromLibrary = true)
+                    } else {
+                        reload++
+                    }
                 }
             },
         )
@@ -801,6 +810,19 @@ internal fun BannerShow(
                     opened = b.key
                 } else if (seriesUuid != null) {
                     scope.launch {
+                        val eps =
+                            b.server?.let { season ->
+                                attempt { Jdvr.backend.episodes(seriesUuid, season.id) }
+                                    ?.map { EpisodeEntry(it.id, it.name, it.season ?: b.number, it.episode, it.played, it.resumeMs, it.runtimeMin, it.overview) }
+                                    ?.let { withCommercialBadges(it) }
+                            }
+                        if (!eps.isNullOrEmpty()) {
+                            libSeason = SeasonBlock(b.number, eps, b.server, fromLibrary = true)
+                            lastEpisode = null
+                            opened = b.key
+                            return@launch
+                        }
+                        // No episode list: the library's own page for the show.
                         val lib = attempt { Jdvr.backend.libItem(seriesUuid) } ?: return@launch
                         forgetSeasonListReturn(seriesUuid)
                         library = lib to b.number
@@ -984,7 +1006,7 @@ private fun SeasonPanel(
                     where + if (bytes > 0) " · %.1f GB".format(bytes / 1e9) else ""
                 },
             ).forEach { Text(it, color = Jc.Text, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-            if (b.recordings.isEmpty()) Text("OK opens this season in the library.", color = Jc.Muted, fontSize = 13.sp)
+            if (b.recordings.isEmpty()) Text("OK lists this season's episodes from the library.", color = Jc.Muted, fontSize = 13.sp)
             FactLines(listOfNotNull(nextUp?.let { "Next up" to listOfNotNull(it.episode?.let { n -> "E$n" }, it.cleanName()).joinToString(" · ") }), next)
             note?.let { Text(it, color = Jc.Amber, fontSize = 13.sp, maxLines = 2) }
             if (nextUp != null || (rights.archive && live.isNotEmpty() && !Jdvr.isNextPvr)) {
@@ -1059,7 +1081,7 @@ private fun SeasonRecordings(
     }
     val watched = list.count { it.played }
     Column(Modifier.fillMaxSize().padding(start = 28.dp, top = 22.dp, end = 28.dp)) {
-        PageHeader(show.name, block.title, plural(list.size, "recording") + " · $watched watched")
+        PageHeader(show.name, block.title, plural(list.size, if (block.fromLibrary) "episode" else "recording") + " · $watched watched" + if (block.fromLibrary) " · from the library" else "")
         Spacer(12)
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val panelWidth = maxWidth * 0.42f
