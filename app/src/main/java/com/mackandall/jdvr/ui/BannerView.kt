@@ -912,6 +912,7 @@ internal fun BannerShow(
             block = open,
             entry = entry,
             remembered = lastEpisode,
+            refresh = refresh,
             onFocused = { lastEpisode = it.id },
             onPlay = { onPlay(it.id) },
             onInfo = { info = it.id },
@@ -1058,6 +1059,7 @@ internal fun LibraryBannerShow(
             block = open,
             entry = entry,
             remembered = lastEpisode,
+            refresh = refresh,
             onFocused = { lastEpisode = it.id },
             onPlay = { onPlay(com.mackandall.jdvr.PlayRecording(it.id)) },
             onInfo = { info = it.id },
@@ -1331,6 +1333,8 @@ private fun SeasonRecordings(
     onInfo: (EpisodeEntry) -> Unit,
     onHold: ((EpisodeEntry) -> Unit)?,
     onToggleWatched: (EpisodeEntry) -> Unit,
+    // Changes when a player closes: focus goes back to the episode that was played.
+    refresh: Int = 0,
 ) {
     val list = block.recordings
     val startId = remembered?.takeIf { id -> list.any { it.id == id } } ?: (list.firstOrNull { !it.played } ?: list.first()).id
@@ -1340,6 +1344,23 @@ private fun SeasonRecordings(
     val state = rememberLazyListState(initialFirstVisibleItemIndex = (list.indexOfFirst { it.id == startId } - 2).coerceAtLeast(0))
     val first = remember { FocusRequester() }
     LaunchedEffect(block.key) { first.focusSoon(withinMs = 2000) }
+    // The episode played last: when the player closes, focus would land on the first episode and
+    // scroll the list to the top; it goes back to this one instead.
+    var playedId by remember(block.key) { mutableStateOf<UUID?>(null) }
+    val play: (EpisodeEntry) -> Unit = { e ->
+        playedId = e.id
+        onPlay(e)
+    }
+    val seenRefresh = remember { mutableStateOf(refresh) }
+    LaunchedEffect(refresh) {
+        if (refresh == seenRefresh.value) return@LaunchedEffect
+        seenRefresh.value = refresh
+        val id = playedId ?: return@LaunchedEffect
+        val i = list.indexOfFirst { it.id == id }.takeIf { it >= 0 } ?: return@LaunchedEffect
+        focusedId = id
+        runCatching { state.scrollToItem((i - 2).coerceAtLeast(0)) }
+        entry.focusSoon(withinMs = 1500)
+    }
     // Descriptions the list didn't come with, fetched as recordings get focus.
     val more = remember { mutableStateMapOf<UUID, LibItem>() }
     LaunchedEffect(focused.id) {
@@ -1367,7 +1388,7 @@ private fun SeasonRecordings(
                         val isFocused = e.id == focusedId
                         val h = grow(isFocused, 62.dp, 44.dp)
                         Surface(
-                            onClick = { onPlay(e) },
+                            onClick = { play(e) },
                             onLongClick = onHold?.let { hold -> { hold(e) } },
                             modifier =
                                 Modifier
@@ -1408,7 +1429,7 @@ private fun SeasonRecordings(
                         }
                     }
                 }
-                RecordingPanel(focused, more[focused.id], onPlay, onInfo, onToggleWatched, Modifier.width(panelWidth).fillMaxHeight().padding(bottom = 18.dp))
+                RecordingPanel(focused, more[focused.id], play, onInfo, onToggleWatched, Modifier.width(panelWidth).fillMaxHeight().padding(bottom = 18.dp))
             }
         }
     }
