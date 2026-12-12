@@ -220,8 +220,10 @@ private fun LibraryGrid(
         total = -1
         // Back from an item far down the list: load up to it and scroll there, so its poster can take focus.
         fetch(restoreIndex + 21)
-        if (restore != null && restoreIndex > 0) runCatching { grid.scrollToItem(restoreIndex) }
         letters = if (newest) emptyList() else attempt { Jdvr.backend.libraryLetters(library.id) } ?: emptyList()
+        // Only the poster grid scrolls here (the banner list finds its own place): a grid that isn't
+        // on screen would wait forever to scroll.
+        if (restore != null && restoreIndex > 0 && !Jdvr.prefs.libraryBanner(library.id.toString())) runCatching { grid.scrollToItem(restoreIndex) }
     }
     LaunchedEffect(items.isNotEmpty()) { if (items.isNotEmpty() && restore == null) first.tryFocus() }
 
