@@ -149,7 +149,11 @@ internal fun BannerArt(
     // Each layer here is painted over the whole banner on every frame: a slow TV is held back by how
     // much it paints, so the colour wash goes only where there's no picture, the shade only where
     // the logo is.
-    val own = Jdvr.prefs.bannerOwnArt && art?.bannerTag != null
+    // A picture the server lists but can't send (a moved or missing file): the poster instead, and
+    // the name in place of a logo that doesn't come.
+    var pictureBroken by remember(itemId, art) { mutableStateOf(false) }
+    var logoBroken by remember(itemId, art) { mutableStateOf(false) }
+    val own = Jdvr.prefs.bannerOwnArt && art?.bannerTag != null && !pictureBroken
     val pictured = itemId != null && (own || art == null || art.backdropTags.isNotEmpty() || art.thumbTag != null)
     Box(Modifier.fillMaxSize().then(if (pictured) Modifier else Modifier.background(washOf(name)))) {
         if (itemId != null && own) {
@@ -157,12 +161,14 @@ internal fun BannerArt(
                 model = Jdvr.backend.artUrl(itemId, "Banner", art!!.bannerTag, 1280),
                 contentDescription = name,
                 contentScale = ContentScale.Crop,
+                onError = { pictureBroken = true },
                 modifier = Modifier.fillMaxSize(),
             )
         } else if (itemId != null) {
             val tags = art?.backdropTags.orEmpty()
             val picture =
                 when {
+                    pictureBroken -> Jdvr.backend.imageUrl(itemId, 400)
                     tags.isNotEmpty() -> (backdrop % tags.size).let { i -> Jdvr.backend.artUrl(itemId, "Backdrop", tags[i], 1280, index = i) }
                     art?.thumbTag != null -> Jdvr.backend.artUrl(itemId, "Thumb", art.thumbTag, 1280)
                     // No facts from the server (NextPVR): its wide picture.
@@ -171,19 +177,19 @@ internal fun BannerArt(
                 }
             picture?.let {
                 // Faces sit in the upper part of a backdrop: a strip from there.
-                AsyncImage(model = it, contentDescription = null, contentScale = ContentScale.Crop, alignment = BiasAlignment(0f, -0.35f), modifier = Modifier.fillMaxSize())
+                AsyncImage(model = it, contentDescription = null, contentScale = ContentScale.Crop, alignment = BiasAlignment(0f, -0.35f), onError = { pictureBroken = true }, modifier = Modifier.fillMaxSize())
             }
         }
         // Dark on the left, where the logo and name are; the count on the right has its own shadow.
         Box(Modifier.fillMaxHeight().fillMaxWidth(0.55f).background(Brush.horizontalGradient(0f to Color.Black.copy(alpha = 0.72f), 1f to Color.Transparent)))
         if (!own) {
-            val logo = art?.logoTag?.let { t -> itemId?.let { Jdvr.backend.artUrl(it, "Logo", t, 600) } }
+            val logo = art?.logoTag?.takeIf { !logoBroken }?.let { t -> itemId?.let { Jdvr.backend.artUrl(it, "Logo", t, 600) } }
             if (label != null) {
                 // A season: the show small at the top, the season large.
                 Column(Modifier.align(Alignment.CenterStart).padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (tall) {
                         if (logo != null) {
-                            AsyncImage(model = logo, contentDescription = name, contentScale = ContentScale.Fit, alignment = Alignment.CenterStart, modifier = Modifier.height(30.dp).widthIn(max = 200.dp))
+                            AsyncImage(model = logo, contentDescription = name, contentScale = ContentScale.Fit, alignment = Alignment.CenterStart, onError = { logoBroken = true }, modifier = Modifier.height(30.dp).widthIn(max = 200.dp))
                         } else {
                             Text(name.uppercase(), color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp, style = TextShadow, maxLines = 1)
                         }
@@ -196,6 +202,7 @@ internal fun BannerArt(
                     contentDescription = name,
                     contentScale = ContentScale.Fit,
                     alignment = Alignment.CenterStart,
+                    onError = { logoBroken = true },
                     modifier = Modifier.align(Alignment.CenterStart).padding(horizontal = 16.dp, vertical = if (tall) 14.dp else 7.dp).fillMaxHeight().widthIn(max = if (tall) 320.dp else 190.dp),
                 )
             } else {
@@ -574,9 +581,12 @@ private fun ShowPanel(
     art: ShowArt?,
     next: String?,
     modifier: Modifier,
+    // A library item (Libraries in the Banner view): its own watched facts instead of recordings.
+    library: LibItem? = null,
 ) {
     val id = c.artId()
     val watched = c.count - c.unplayedCount
+    val libFacts = library?.let { libraryFacts(it) }
     Column(modifier.background(Jc.Panel.seeThrough(0.9f), RoundedCornerShape(12.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (Jdvr.prefs.bannerPanel == Prefs.POSTER) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Bottom) {
@@ -595,7 +605,7 @@ private fun ShowPanel(
             }
             Text(c.name, color = Jc.Text, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(
-                listOfNotNull(art?.genres?.take(2)?.joinToString(" · ")?.ifEmpty { null }, plural(c.count, "recording") + ", $watched watched").joinToString(" · "),
+                listOfNotNull(art?.genres?.take(2)?.joinToString(" · ")?.ifEmpty { null }, libFacts?.joinToString(", ") ?: (plural(c.count, "recording") + ", $watched watched")).joinToString(" · "),
                 color = Jc.Muted,
                 fontSize = 13.sp,
                 maxLines = 1,
@@ -607,9 +617,8 @@ private fun ShowPanel(
             val facts =
                 listOfNotNull(
                     art?.seasons?.let { plural(it, "season") + " on server" },
-                    art?.let { years(it) },
-                    plural(c.count, "recording"),
-                    "$watched watched",
+                    art?.let { a -> if (library != null && library.type != "Series") a.year?.let { "Released $it" } else years(a) },
+                    *(libFacts ?: listOf(plural(c.count, "recording"), "$watched watched")).toTypedArray(),
                     art?.status?.let { "Series " + it.lowercase() },
                     art?.let { studioLine(it) },
                 )
@@ -620,10 +629,12 @@ private fun ShowPanel(
                 }
             }
             if (id != null) {
+                var wideBroken by remember(id, art) { mutableStateOf(false) }
                 AsyncImage(
-                    model = art?.thumbTag?.let { Jdvr.backend.artUrl(id, "Thumb", it, 720) } ?: art?.backdropTags?.firstOrNull()?.let { Jdvr.backend.artUrl(id, "Backdrop", it, 720) } ?: Jdvr.backend.wideImageUrl(id.toString(), 300),
+                    model = if (wideBroken) Jdvr.backend.imageUrl(id, 400) else art?.thumbTag?.let { Jdvr.backend.artUrl(id, "Thumb", it, 720) } ?: art?.backdropTags?.firstOrNull()?.let { Jdvr.backend.artUrl(id, "Backdrop", it, 720) } ?: Jdvr.backend.wideImageUrl(id.toString(), 300),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
+                    onError = { wideBroken = true },
                     modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).background(Jc.Panel2),
                 )
             }
@@ -637,6 +648,136 @@ private fun ShowPanel(
             next,
         )
         (art?.overview)?.let { Text(it, color = Jc.Text, fontSize = 13.sp, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)) }
+    }
+}
+
+/** A library item's watched facts for the panel: a show's unwatched episodes, a movie's length and state. */
+private fun libraryFacts(it: LibItem): List<String> =
+    if (it.type == "Series") {
+        listOfNotNull(it.childCount?.let { n -> plural(n, "season") }, (it.unplayed ?: 0).let { u -> if (u > 0) "$u unwatched" else "All watched" })
+    } else {
+        listOfNotNull(it.runtimeMin?.let { m -> "$m min" }, if (it.played) "Watched" else "Not watched")
+    }
+
+/** A library item's line on its banner. */
+private fun libraryCountLine(it: LibItem): String =
+    if (it.type == "Series") {
+        listOfNotNull(it.childCount?.let { n -> plural(n, "season") }, it.unplayed?.takeIf { u -> u > 0 }?.let { u -> "$u unwatched" }).joinToString(" · ")
+    } else {
+        listOfNotNull(it.year?.toString(), if (it.played) "watched" else null).joinToString(" · ")
+    }
+
+/**
+ * A library (Libraries in the Banner view): every movie and show as a banner, the focused one's
+ * facts beside the list, as Recorded Shows. [items] arrive a page at a time ([needMore], [ensure]
+ * to load through an index); pictures are asked for only around the focus. A–Z ([letters]: each
+ * item's letter, from the server) gets the letter strip and the letter jumps.
+ */
+@Composable
+internal fun LibraryBanners(
+    items: List<LibItem>,
+    letters: List<String>,
+    entry: FocusRequester,
+    restore: UUID?,
+    restoreIndex: Int,
+    needMore: () -> Unit,
+    ensure: suspend (Int) -> Unit,
+    onHold: ((LibItem, Int) -> Unit)?,
+    onOpen: (LibItem, Int) -> Unit,
+) {
+    val state = rememberLazyListState(initialFirstVisibleItemIndex = (restoreIndex - 1).coerceAtLeast(0))
+    var focusedIndex by remember { mutableStateOf(restoreIndex.coerceAtLeast(0)) }
+    val scope = rememberCoroutineScope()
+    val back = remember { FocusRequester() }
+    LaunchedEffect(Unit) { if (restore == null) entry.focusSoon(withinMs = 2000) else back.focusSoon(withinMs = 2000) }
+
+    // Pictures and facts for the banners near the focus, a few dozen at a time.
+    val art = remember { mutableStateMapOf<UUID, ShowArt>() }
+    val asked = remember { mutableSetOf<UUID>() }
+    LaunchedEffect(focusedIndex / 8, items.size) {
+        val near = items.subList((focusedIndex - 8).coerceIn(0, items.size), (focusedIndex + 16).coerceIn(0, items.size)).map { it.id }.filter { it !in asked }
+        if (near.isEmpty()) return@LaunchedEffect
+        asked += near
+        attempt { Jdvr.backend.showArt(near) }?.let { art.putAll(it) }
+    }
+
+    val letterOf: (Int) -> Char = { i -> letters.getOrNull(i)?.firstOrNull()?.uppercaseChar() ?: items.getOrNull(i)?.name?.let { n -> letterOf(n) } ?: '#' }
+    val byName = letters.isNotEmpty()
+    val firstOf = remember(letters) { buildMap { letters.forEachIndexed { i, l -> l.firstOrNull()?.uppercaseChar()?.let { c -> putIfAbsent(c, i) } } } }
+    val stripLetters = firstOf.keys.toList()
+    val bannerAt = remember(stripLetters) { stripLetters.associateWith { FocusRequester() } }
+    val letterAt = remember(stripLetters) { stripLetters.associateWith { FocusRequester() } }
+
+    fun jumpTo(
+        l: Char,
+        focus: Boolean,
+    ) {
+        val index = firstOf[l] ?: return
+        scope.launch {
+            ensure(index + 20)
+            runCatching { state.scrollToItem((index - 1).coerceAtLeast(0)) }
+            if (focus) bannerAt[l]?.focusSoon(withinMs = 1500)
+        }
+    }
+    val keys =
+        Modifier.onPreviewKeyEvent { k ->
+            if (!byName || k.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+            val i = stripLetters.indexOf(letterOf(focusedIndex))
+            val to =
+                when (k.key) {
+                    Key.MediaFastForward, Key.MediaNext, Key.ChannelDown, Key.PageDown -> stripLetters.getOrNull(i + 1)
+                    Key.MediaRewind, Key.MediaPrevious, Key.ChannelUp, Key.PageUp -> stripLetters.getOrNull(i - 1)
+                    else -> return@onPreviewKeyEvent false
+                }
+            to?.let { jumpTo(it, focus = true) }
+            true
+        }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val panelWidth = maxWidth * 0.37f
+        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+            if (byName && stripLetters.size > 1) {
+                LetterStrip(stripLetters, letterOf(focusedIndex), letterAt, bannerAt) { l -> jumpTo(l, focus = false) }
+            }
+            BannerList(state, focusedIndex, Modifier.weight(1f).fillMaxHeight().then(keys)) {
+                itemsIndexed(items, key = { _, it -> it.id }) { i, item ->
+                    if (i >= items.size - 14) LaunchedEffect(items.size) { needMore() }
+                    var m: Modifier = Modifier
+                    if (i == 0) m = m.focusRequester(entry)
+                    if (item.id == restore) m = m.focusRequester(back)
+                    if (byName) {
+                        val l = letterOf(i)
+                        if (firstOf[l] == i) bannerAt[l]?.let { m = m.focusRequester(it) }
+                        letterAt[l]?.let { req -> m = m.focusProperties { left = req } }
+                    }
+                    BannerRow(
+                        focused = i == focusedIndex,
+                        fade = fadeFor(i, focusedIndex),
+                        modifier = m,
+                        onFocus = { focusedIndex = i },
+                        onHold = onHold?.let { h -> { h(item, i) } },
+                        onClick = { onOpen(item, i) },
+                    ) { tall ->
+                        Box(Modifier.fillMaxSize()) {
+                            BannerArt(item.id, art[item.id], item.name, tall)
+                            if (item.type != "Series" && item.played) WatchedLine(1f)
+                            Text(
+                                libraryCountLine(item),
+                                color = Color.White,
+                                fontSize = if (tall) 15.sp else 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                style = TextShadow,
+                                maxLines = 1,
+                                modifier = Modifier.align(if (tall) Alignment.BottomEnd else Alignment.CenterEnd).padding(horizontal = 14.dp, vertical = 10.dp),
+                            )
+                        }
+                    }
+                }
+            }
+            items.getOrNull(settled(focusedIndex))?.let { item ->
+                val card = remember(item.id) { RecordingCard(type = item.type, id = item.id.toString(), name = item.name) }
+                ShowPanel(card, art[item.id], null, Modifier.width(panelWidth).fillMaxHeight().padding(bottom = 18.dp), library = item)
+            }
+        }
     }
 }
 

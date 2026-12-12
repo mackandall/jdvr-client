@@ -265,6 +265,21 @@ private fun LibraryGrid(
                 Text("Nothing in this library.", color = Jc.Muted, fontSize = 16.sp)
             }
 
+            Jdvr.prefs.recordingsView == com.mackandall.jdvr.data.Prefs.BANNER -> {
+                // Banner chosen for Recorded Shows: libraries as banners too.
+                LibraryBanners(
+                    items = items,
+                    letters = if (newest) emptyList() else letters,
+                    entry = entry,
+                    restore = restore,
+                    restoreIndex = restoreIndex,
+                    needMore = { loadMore() },
+                    ensure = { fetch(it) },
+                    onHold = if (holdEnabled) onHold else null,
+                    onOpen = onOpen,
+                )
+            }
+
             else -> {
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     val strip = !newest && letters.isNotEmpty()
