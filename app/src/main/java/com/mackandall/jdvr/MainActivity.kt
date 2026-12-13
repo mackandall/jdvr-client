@@ -821,6 +821,8 @@ fun AppRoot(
                 if (com.mackandall.jdvr.player.Multiview.active) com.mackandall.jdvr.player.Multiview.close()
             },
         )
+        // A season's Shuffle order lasts while its episodes play one after another.
+        LaunchedEffect(playingRecording == null) { if (playingRecording == null) com.mackandall.jdvr.ui.PlayOrder.ids = null }
         playingRecording?.let { rec ->
             BackHandler { playingRecording = null }
             // A new recording (next episode, another buffer) starts a fresh player.

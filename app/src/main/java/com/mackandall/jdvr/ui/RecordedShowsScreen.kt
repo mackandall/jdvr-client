@@ -477,7 +477,7 @@ fun RecordedShowsScreen(
                 reloadCards++
             },
             extra = { det, say, done ->
-                RecordingActions(det.item.id, say, tools = false, manage = det.location == LIVE_FOLDER, canDelete = det.canDelete, place = det.location, onDeleted = done)
+                RecordingActions(det.item.id, say, tools = false, commercialsButton = true, manage = det.location == LIVE_FOLDER, canDelete = det.canDelete, place = det.location, onDeleted = done)
             },
         )
     }
@@ -501,7 +501,7 @@ fun RecordedShowsScreen(
                 },
             extra = { det, say, done ->
                 if (q.type != "Series") {
-                    RecordingActions(det.item.id, say, tools = false, manage = det.location == LIVE_FOLDER, canDelete = det.canDelete, place = det.location, onDeleted = done)
+                    RecordingActions(det.item.id, say, tools = false, commercialsButton = true, manage = det.location == LIVE_FOLDER, canDelete = det.canDelete, place = det.location, onDeleted = done)
                 } else {
                     ShowActions(qid, say, onDeleted = done)
                 }
@@ -693,7 +693,7 @@ private fun ShowEpisodes(
                 reload++
             },
             // Only a recording in the live folder can be deleted or moved from here (never an archive copy).
-            extra = { det, say, done -> RecordingActions(det.item.id, say, tools = false, manage = det.location == LIVE_FOLDER, canDelete = det.canDelete, place = det.location, onDeleted = done) },
+            extra = { det, say, done -> RecordingActions(det.item.id, say, tools = false, commercialsButton = true, manage = det.location == LIVE_FOLDER, canDelete = det.canDelete, place = det.location, onDeleted = done) },
         )
     }
 }

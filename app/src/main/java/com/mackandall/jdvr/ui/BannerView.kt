@@ -944,6 +944,7 @@ internal fun BannerShow(
             remembered = lastSeason,
             onPlay = { onPlay(it.id) },
             onMoved = { reload++ },
+            seriesId = seriesUuid,
             onOpen = { b ->
                 lastSeason = b.key
                 if (b.recordings.isNotEmpty()) {
@@ -982,7 +983,7 @@ internal fun BannerShow(
                 quick = null
                 reload++
             },
-            extra = { det, say, done -> RecordingActions(det.item.id, say, tools = false, manage = det.location == LIVE_FOLDER, canDelete = det.canDelete, place = det.location, onDeleted = done) },
+            extra = { det, say, done -> RecordingActions(det.item.id, say, tools = false, commercialsButton = true, manage = det.location == LIVE_FOLDER, canDelete = det.canDelete, place = det.location, onDeleted = done) },
         )
     }
 }
@@ -1098,7 +1099,7 @@ internal fun LibraryBannerShow(
                 quick = null
                 reload++
             },
-            extra = { det, say, done -> RecordingActions(det.item.id, say, tools = false, manage = det.location == LIVE_FOLDER, canDelete = det.canDelete, place = det.location, onDeleted = done) },
+            extra = { det, say, done -> RecordingActions(det.item.id, say, tools = false, commercialsButton = true, manage = det.location == LIVE_FOLDER, canDelete = det.canDelete, place = det.location, onDeleted = done) },
         )
     }
 }
@@ -1127,7 +1128,23 @@ private fun SeasonBanners(
     onPlay: (EpisodeEntry) -> Unit,
     onMoved: () -> Unit,
     onOpen: (SeasonBlock) -> Unit,
+    // The show on the server: hold OK on a season only there lists its episodes from it.
+    seriesId: UUID? = null,
 ) {
+    // Hold OK (or Menu) on a season: its actions, with its episodes (fetched for one only on the server).
+    var held by remember { mutableStateOf<Pair<SeasonBlock, List<EpisodeEntry>>?>(null) }
+    val holdScope = rememberCoroutineScope()
+    held?.let { (b, eps) ->
+        SeasonActions(
+            show = show.name,
+            season = b.title.replaceFirstChar { it.uppercase() },
+            episodes = eps,
+            recordings = !b.fromLibrary && b.recordings.isNotEmpty(),
+            onPlay = onPlay,
+            onChanged = onMoved,
+            onDismiss = { held = null },
+        )
+    }
     // Back from a season: that one. First time: the newest season with something new recorded, else
     // the newest with recordings (not season 1 of a show only its latest season was recorded of).
     // A library show (watched in order): the first season with something unwatched.
@@ -1165,7 +1182,24 @@ private fun SeasonBanners(
                             fade = fadeFor(i, focusedIndex),
                             modifier = if (i == start) Modifier.focusRequester(entry) else Modifier,
                             onFocus = { focusedKey = b.key },
-                            onHold = null,
+                            onHold =
+                                if (!holdEnabled) {
+                                    null
+                                } else {
+                                    {
+                                        holdScope.launch {
+                                            val eps =
+                                                b.recordings.ifEmpty {
+                                                    val s = b.server ?: return@launch
+                                                    val id = seriesId ?: return@launch
+                                                    attempt { Jdvr.backend.episodes(id, s.id) }
+                                                        ?.map { EpisodeEntry(it.id, it.name, it.season ?: b.number, it.episode, it.played, it.resumeMs, it.runtimeMin, it.overview) }
+                                                        .orEmpty()
+                                                }
+                                            if (eps.isNotEmpty()) held = b to eps
+                                        }
+                                    }
+                                },
                             onClick = { onOpen(b) },
                         ) { tall ->
                             Box(Modifier.fillMaxSize()) {

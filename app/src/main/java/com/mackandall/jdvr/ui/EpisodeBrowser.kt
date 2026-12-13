@@ -205,7 +205,7 @@ fun EpisodeBrowser(
                     Text(if (list == null) "Loading…" else emptyText, color = Jc.Muted, fontSize = 16.sp)
                 }
             } else if (tiles) {
-                TilesView(seriesId, backdrop, title, subtitle, list, entry, { e, fromStart -> if (fromStart) onPlayFromStart(e) else onPlay(e) }, onInfo, onToggleWatched, actions, hold, onPlayItem, moreSeasons, startSeason)
+                TilesView(seriesId, backdrop, title, subtitle, list, entry, { e, fromStart -> if (fromStart) onPlayFromStart(e) else onPlay(e) }, onInfo, onToggleWatched, actions, hold, onPlayItem, moreSeasons, startSeason, onShowChanged)
             } else {
                 ListView(listKey(seriesId, title, startSeason != null), title, subtitle, list, entry, onPlay, onInfo, onToggleWatched, hold, recordings = actions != null, moreSeasons = moreSeasons, startSeason = startSeason)
             }
@@ -506,7 +506,7 @@ private fun EpisodePane(
 }
 
 /** The name without a leading "S3:E1 - " when the row already shows the season and episode. */
-private fun EpisodeEntry.shortName(): String {
+internal fun EpisodeEntry.shortName(): String {
     val se = seasonEpisode ?: return name
     return name.removePrefix("$se - ").ifBlank { name }
 }
@@ -565,6 +565,7 @@ private fun TilesView(
     onPlayItem: ((com.mackandall.jdvr.PlayRecording) -> Unit)?,
     moreSeasons: MoreSeasons?,
     startSeason: Int?,
+    onShowChanged: () -> Unit = {},
 ) {
     var note by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(note) {
@@ -575,6 +576,19 @@ private fun TilesView(
     }
     val bySeason = list.groupBy { it.season }
     val seasons = bySeason.keys.toList()
+    // Hold OK (or Menu) on a season's tab: its actions.
+    var heldSeason by remember { mutableStateOf<Int?>(null) }
+    heldSeason?.let { s ->
+        SeasonActions(
+            show = title,
+            season = seasonTitle(s),
+            episodes = bySeason[s].orEmpty(),
+            recordings = actions != null,
+            onPlay = { e -> onPlay(e, false) },
+            onChanged = onShowChanged,
+            onDismiss = { heldSeason = null },
+        )
+    }
     var picked by remember { mutableStateOf(startSeason?.takeIf { it in bySeason } ?: seasons.firstOrNull { s -> bySeason[s].orEmpty().any { !it.played } } ?: seasons.first()) }
     // The picked season goes when its last episode is deleted: then the next one along (or the last).
     val season = picked.takeIf { it in bySeason } ?: seasons.firstOrNull { (it ?: -1) > (picked ?: -1) } ?: seasons.last()
@@ -636,7 +650,9 @@ private fun TilesView(
                 // Tabs take what the buttons leave and scroll (to the focused tab) when there are many.
                 Row(Modifier.weight(1f).horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (seasons.size > 1) {
-                        seasons.forEach { s -> SeasonTab(seasonTitle(s), s == season) { picked = s } }
+                        seasons.forEach { s ->
+                            SeasonTab(seasonTitle(s), s == season, onHold = if (holdEnabled) ({ heldSeason = s }) else null) { picked = s }
+                        }
                     } else {
                         Text(seasonTitle(season), color = Jc.Muted, fontSize = 15.sp, modifier = Modifier.padding(vertical = 6.dp))
                     }
@@ -729,10 +745,13 @@ private fun TilesView(
 private fun SeasonTab(
     name: String,
     selected: Boolean,
+    onHold: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     Surface(
         onClick = onClick,
+        onLongClick = onHold,
+        modifier = onHold?.let { Modifier.onMenuKey(it) } ?: Modifier,
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
         colors = ClickableSurfaceDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = Jc.FocusFill, contentColor = if (selected) Jc.Text else Jc.Muted, focusedContentColor = Jc.Text),
         border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(2.dp, Jc.Focus))),

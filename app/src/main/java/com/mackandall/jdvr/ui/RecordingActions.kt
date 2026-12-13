@@ -84,6 +84,8 @@ fun RecordingActions(
     onNote: (String) -> Unit,
     // Comskip's tools (scan, audio fix): on the details page, not in the show page's short row.
     tools: Boolean = true,
+    // Comskip's scan / remove button alone (the hold-OK menu, which has no room for the other tools).
+    commercialsButton: Boolean = tools,
     // Favourites, Forget and Delete: for recordings in the live folder. Archive copies (on the
     // NAS) get the tools, and Delete only on a TV allowed to delete from the archive.
     manage: Boolean = true,
@@ -217,7 +219,8 @@ fun RecordingActions(
     // Comskip: scan, or remove what a scan found (in case it shouldn't have run); the button
     // follows the item's status, and while a scan runs it checks back until it's done. NextPVR:
     // the Comskip scanner beside it, when it's there and the marks are its own.
-    if ((editTools || (Jdvr.isNextPvr && tools && commercials != null)) && cut == null) {
+    val comTools = commercialsButton && edit != null && rights.edit
+    if ((comTools || (Jdvr.isNextPvr && commercialsButton && commercials != null)) && cut == null) {
         val c = commercials
         // The button changes (scan → scanning → remove): focus stays on it rather than jumping away.
         val comFocus =

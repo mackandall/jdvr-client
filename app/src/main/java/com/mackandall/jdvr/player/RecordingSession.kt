@@ -132,6 +132,9 @@ internal class RecordingSession(
         val ids =
             if (live != null) {
                 Jdvr.backend.buffers(live).mapNotNull { it.itemId?.toUuid() }
+            } else if (com.mackandall.jdvr.ui.PlayOrder.ids?.contains(itemId) == true) {
+                // A season's Shuffle: its order.
+                com.mackandall.jdvr.ui.PlayOrder.ids.orEmpty()
             } else {
                 showOrder(playback?.seriesId ?: return)
             }

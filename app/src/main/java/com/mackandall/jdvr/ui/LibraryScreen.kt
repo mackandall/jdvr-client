@@ -157,7 +157,7 @@ fun LibraryScreen(
                 },
             extra = { det, say, done ->
                 if (q.type != "Series") {
-                    RecordingActions(det.item.id, say, tools = false, manage = det.location == LIVE_FOLDER, canDelete = det.canDelete, place = det.location, onDeleted = done)
+                    RecordingActions(det.item.id, say, tools = false, commercialsButton = true, manage = det.location == LIVE_FOLDER, canDelete = det.canDelete, place = det.location, onDeleted = done)
                 } else {
                     ShowActions(q.id, say, onDeleted = done)
                 }
@@ -526,7 +526,7 @@ internal fun ShowPage(
             onDetails = { episodeInfo = q.id },
             onChanged = { reload++ },
             onDismiss = { quick = null },
-            extra = { det, say, done -> RecordingActions(det.item.id, say, tools = false, manage = det.location == LIVE_FOLDER, canDelete = det.canDelete, place = det.location, onDeleted = done) },
+            extra = { det, say, done -> RecordingActions(det.item.id, say, tools = false, commercialsButton = true, manage = det.location == LIVE_FOLDER, canDelete = det.canDelete, place = det.location, onDeleted = done) },
         )
     }
 }
