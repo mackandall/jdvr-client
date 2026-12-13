@@ -158,6 +158,8 @@ fun RecordedShowsScreen(
         val id = c.id.toUuid()
         if (c.type == "Series") {
             Answers.prefetch(showEpisodesAsk(c.id, filter))
+            // The Banner view picks its layout (season banners, or one season's episodes) by them.
+            if (Jdvr.prefs.moreSeasons && id != null) Answers.prefetch(showSeasonsAsk(c.id))
             id?.let { ItemAsk.prefetchShow(it) }
         } else {
             id?.let { ItemAsk.prefetchItem(it) }

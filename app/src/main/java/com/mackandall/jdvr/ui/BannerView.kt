@@ -849,8 +849,19 @@ internal fun BannerShow(
     val seriesUuid = show.id.toUuid()
     val seasonsAsk = showSeasonsAsk(show.id)
     var seasons by remember { mutableStateOf(if (Jdvr.prefs.moreSeasons) Answers.peek(seasonsAsk) else null) }
+    // Whether the server's seasons are in (or not wanted): until then a show whose recordings are
+    // all one season can't tell whether it gets season banners or that season's episodes, and
+    // showing the episodes first flashes them before the banners. A slow server doesn't hold the
+    // page past 2.5 s.
+    var seasonsIn by remember { mutableStateOf(!Jdvr.prefs.moreSeasons || seriesUuid == null || Answers.known(seasonsAsk)) }
     LaunchedEffect(show.id, refresh, reload) {
-        if (Jdvr.prefs.moreSeasons && seriesUuid != null) seasons = Answers.get(seasonsAsk) ?: seasons
+        if (Jdvr.prefs.moreSeasons && seriesUuid != null) {
+            val asked = Answers.start(seasonsAsk, fresh = Answers.known(seasonsAsk))
+            // In time: the answer (a list in a list, as "none beyond the recordings" is null).
+            val inTime = kotlinx.coroutines.withTimeoutOrNull(2500) { listOf(asked.await()) }
+            seasonsIn = true
+            seasons = (if (inTime != null) inTime[0] else asked.await()) ?: seasons
+        }
     }
     var schedule by remember { mutableStateOf(Answers.peek(bannerScheduleAsk)) }
     LaunchedEffect(Unit) { schedule = Answers.get(bannerScheduleAsk) ?: schedule }
@@ -888,7 +899,7 @@ internal fun BannerShow(
     }
 
     val list = episodes
-    if (list == null) {
+    if (list == null || (!seasonsIn && list.map { it.season }.distinct().size <= 1)) {
         Column(Modifier.padding(start = 28.dp, top = 24.dp)) {
             Text(show.name, color = Jc.Title, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
             Spacer(12)
