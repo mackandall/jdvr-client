@@ -158,23 +158,25 @@ internal class RecordingSession(
         nextTitle = nextItem?.let { listOfNotNull(it.seasonEpisode, it.name).joinToString(" ") }
     }
 
-    // The show's recordings in episode order (else by date); for a library or archive episode, not
-    // among them, the show's own episodes.
+    // The show's episodes as its page lists them: its recordings in episode order, with the
+    // library's other copies in those seasons (Archive or Both showing); for an episode not among
+    // them, the show's own episodes. Other copies of the episode playing are left out, so Next
+    // doesn't play the same episode again.
     private suspend fun showOrder(series: String): List<java.util.UUID> {
-        val all = attempt { Jdvr.backend.showRecordings(series, Jdvr.prefs.recordingsFilter) }.orEmpty()
-        val ordered =
-            if (all.all { it.season != null && it.episode != null }) {
-                all.sortedWith(compareBy({ it.season }, { it.episode }))
+        val page = com.mackandall.jdvr.ui.Answers.get(com.mackandall.jdvr.ui.showEpisodesAsk(series, Jdvr.prefs.recordingsFilter)).orEmpty()
+        val entries =
+            if (page.all { it.season != null && it.episode != null }) {
+                page
             } else {
-                all.sortedBy { it.recordedUtc ?: "" }
+                page.sortedBy { it.recordedAt }
             }
-        val ids = ordered.mapNotNull { it.id.toUuid() }
-        if (itemId in ids) return ids
-        return series
-            .toUuid()
-            ?.let { attempt { Jdvr.backend.episodes(it, null) } }
-            ?.map { it.id }
-            .orEmpty()
+        val here = entries.firstOrNull { it.id == itemId }
+        if (here != null) {
+            return entries.filter { it.id == itemId || here.season == null || here.episode == null || it.season != here.season || it.episode != here.episode }.map { it.id }
+        }
+        val all = series.toUuid()?.let { attempt { Jdvr.backend.episodes(it, null, missing = false) } }.orEmpty()
+        val me = all.firstOrNull { it.id == itemId }
+        return all.filter { it.id == itemId || me?.episode == null || it.season != me.season || it.episode != me.episode }.map { it.id }
     }
 }
 
