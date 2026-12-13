@@ -1194,7 +1194,7 @@ private fun SeasonBanners(
     val focusedIndex = blocks.indexOfFirst { it.key == focusedKey }
     val state = rememberLazyListState(initialFirstVisibleItemIndex = (start - 1).coerceAtLeast(0))
     LaunchedEffect(Unit) { entry.focusSoon(withinMs = 2000) }
-    val recordings = blocks.sumOf { it.recordings.size }
+    val recordings = blocks.sumOf { b -> b.recordings.count { !it.library } }
     val onServer = blocks.count { it.recordings.isEmpty() }
     val library = blocks.all { it.fromLibrary }
     val artId = show.artId()
@@ -1255,7 +1255,7 @@ private fun SeasonBanners(
                                     if (b.recordings.isEmpty()) {
                                         "On the server · " + plural(b.server?.childCount ?: 0, "episode")
                                     } else {
-                                        plural(b.recordings.size, if (b.fromLibrary) "episode" else "recording") + if (!tall && unwatched > 0) " · $unwatched " + (if (b.fromLibrary) "unwatched" else "new") else ""
+                                        recordingsLabel(b.recordings, b.fromLibrary) + if (!tall && unwatched > 0) " · $unwatched " + (if (b.fromLibrary) "unwatched" else "new") else ""
                                     },
                                     color = Color.White,
                                     fontSize = if (tall) 15.sp else 13.sp,
@@ -1300,7 +1300,7 @@ private fun SeasonPanel(
     var note by remember(b.key) { mutableStateOf<String?>(null) }
     var picking by remember(b.key) { mutableStateOf<com.mackandall.jdvr.data.ArchiveChoices?>(null) }
     // Library episodes: not recordings, so nothing to move.
-    val live = if (b.fromLibrary) emptyList() else b.recordings.filter { !it.inArchive }
+    val live = if (b.fromLibrary) emptyList() else b.recordings.filter { !it.inArchive && !it.library }
     val nextUp = b.recordings.firstOrNull { !it.played }
     Column(
         modifier.background(Jc.Panel.seeThrough(0.9f), RoundedCornerShape(12.dp)).padding(16.dp),
@@ -1340,12 +1340,14 @@ private fun SeasonPanel(
                     if (bytes > 0) "%.1f GB".format(bytes / 1e9) else null
                 },
                 b.recordings.takeIf { it.isNotEmpty() && !b.fromLibrary }?.let { recs ->
+                    val own = recs.filter { !it.library }
                     val where =
                         when {
-                            recs.all { it.inArchive } -> "In the archive"
-                            recs.none { it.inArchive } -> "In the live folder"
+                            own.isEmpty() -> "In the library"
+                            own.all { it.inArchive } -> "In the archive"
+                            own.none { it.inArchive } -> "In the live folder"
                             else -> "Live folder and archive"
-                        }
+                        } + if (own.isNotEmpty() && own.size < recs.size) " · library" else ""
                     val bytes = sizes?.let { m -> recs.sumOf { m[it.id] ?: 0L } } ?: 0L
                     where + if (bytes > 0) " · %.1f GB".format(bytes / 1e9) else ""
                 },
@@ -1390,6 +1392,16 @@ private fun SeasonPanel(
             onDismiss = { picking = null },
         )
     }
+}
+
+// "6 recordings + 3 library", "9 episodes" (a library season), "5 recordings".
+private fun recordingsLabel(
+    list: List<EpisodeEntry>,
+    fromLibrary: Boolean,
+): String {
+    if (fromLibrary) return plural(list.size, "episode")
+    val lib = list.count { it.library }
+    return plural(list.size - lib, "recording") + if (lib > 0) " + $lib library" else ""
 }
 
 /** A season's recordings: a list on the left, the focused one's picture and description on the right. */

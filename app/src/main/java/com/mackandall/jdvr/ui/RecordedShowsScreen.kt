@@ -666,7 +666,7 @@ private fun ShowEpisodes(
                 reload++
             }
         },
-        actions = { e, say -> RecordingActions(e.id, say, onDeleted = { reload++ }, tools = false, manage = !e.inArchive) },
+        actions = { e, say -> RecordingActions(e.id, say, onDeleted = { reload++ }, tools = false, manage = !e.inArchive && !e.library) },
         emptyText = "No recordings of this show here.",
         onHold = { quick = it },
         onPlayItem = onPlayItem,
@@ -763,7 +763,7 @@ internal fun showEpisodesAsk(
                     recording = e.recording,
                 )
             }
-        }?.let { recs -> if (filter == Prefs.CURRENT) recs else recs + libraryEpisodes(showId, recs) }
+        }?.let { recs -> if (filter == Prefs.CURRENT) recs else recs + libraryEpisodes(showId, recs, filter) }
         ?.sortedWith(compareBy<EpisodeEntry>({ it.season ?: Int.MAX_VALUE }, { it.episode ?: Int.MAX_VALUE }, { it.recordedAt }))
         ?.let { withCommercialBadges(it) }
 }
@@ -777,12 +777,16 @@ internal fun showEpisodesAsk(
 private suspend fun libraryEpisodes(
     showId: String,
     recordings: List<EpisodeEntry>,
+    filter: String,
 ): List<EpisodeEntry> {
     val seriesId = showId.toUuid() ?: return emptyList()
     val seasons = recordings.map { it.season }.toSet()
-    val known = recordings.map { it.id }.toSet()
+    // Showing the archive only: the live folder's recordings are left out on purpose, not library.
+    val others = if (filter == Prefs.ALL) emptyList() else Jdvr.backend.showRecordings(showId, Prefs.ALL).orEmpty().map { it.id }
+    val known = recordings.map { it.id.toString() }.toSet() + others.map { it.replace("-", "") } + others
+    val isKnown = { id: UUID -> id.toString() in known || id.toString().replace("-", "") in known }
     return attempt { Jdvr.backend.episodes(seriesId, null, missing = false) }
         .orEmpty()
-        .filter { it.id !in known && it.season in seasons }
+        .filter { !isKnown(it.id) && it.season in seasons }
         .map { EpisodeEntry(it.id, it.name, it.season, it.episode, it.played, it.resumeMs, it.runtimeMin, it.overview, library = true) }
 }
