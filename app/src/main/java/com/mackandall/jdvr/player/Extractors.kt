@@ -11,6 +11,7 @@ import androidx.media3.extractor.Extractor
 import androidx.media3.extractor.ExtractorsFactory
 import androidx.media3.extractor.text.DefaultSubtitleParserFactory
 import androidx.media3.extractor.text.SubtitleParser
+import androidx.media3.extractor.mkv.MatroskaExtractor
 import androidx.media3.extractor.ts.TsExtractor
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 
@@ -35,7 +36,8 @@ fun broadcastExtractors(searchBytes: Int): ExtractorsFactory = BroadcastExtracto
 
 /**
  * [DefaultExtractorsFactory] as above, with its TS extractor swapped for one that also reads DVB
- * Teletext subtitles (Australia, Europe: [TeletextPayloadReaderFactory]), which Media3 skips.
+ * Teletext subtitles (Australia, Europe: [TeletextPayloadReaderFactory]), which Media3 skips, and its
+ * Matroska one watching AC3 channel changes ([Ac3ChannelWatch]).
  */
 @OptIn(UnstableApi::class)
 private class BroadcastExtractors(
@@ -80,7 +82,14 @@ private class BroadcastExtractors(
     ): Array<Extractor> = swap(inner.createExtractors(uri, responseHeaders))
 
     private fun swap(extractors: Array<Extractor>): Array<Extractor> =
-        extractors.map { if (it is TsExtractor) ts() else it }.toTypedArray()
+        extractors
+            .map {
+                when (it) {
+                    is TsExtractor -> ts()
+                    is MatroskaExtractor -> Ac3ChannelWatch(it)
+                    else -> it
+                }
+            }.toTypedArray()
 
     private fun ts(): TsExtractor =
         TsExtractor(
