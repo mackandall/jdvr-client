@@ -763,6 +763,26 @@ internal fun showEpisodesAsk(
                     recording = e.recording,
                 )
             }
-        }?.sortedWith(compareBy<EpisodeEntry>({ it.season ?: Int.MAX_VALUE }, { it.episode ?: Int.MAX_VALUE }, { it.recordedAt }))
+        }?.let { recs -> if (filter == Prefs.CURRENT) recs else recs + libraryEpisodes(showId, recs) }
+        ?.sortedWith(compareBy<EpisodeEntry>({ it.season ?: Int.MAX_VALUE }, { it.episode ?: Int.MAX_VALUE }, { it.recordedAt }))
         ?.let { withCommercialBadges(it) }
+}
+
+/**
+ * The show's other episodes on the server in the seasons it has recordings of: copies Jellyfin
+ * has that aren't recordings (an older DVR's files in another library, say). Jellyfin's own
+ * clients list them in the season, so the show's page does too, tagged "Library". Seasons without
+ * recordings are the "On the server" ones already.
+ */
+private suspend fun libraryEpisodes(
+    showId: String,
+    recordings: List<EpisodeEntry>,
+): List<EpisodeEntry> {
+    val seriesId = showId.toUuid() ?: return emptyList()
+    val seasons = recordings.map { it.season }.toSet()
+    val known = recordings.map { it.id }.toSet()
+    return attempt { Jdvr.backend.episodes(seriesId, null, missing = false) }
+        .orEmpty()
+        .filter { it.id !in known && it.season in seasons }
+        .map { EpisodeEntry(it.id, it.name, it.season, it.episode, it.played, it.resumeMs, it.runtimeMin, it.overview, library = true) }
 }

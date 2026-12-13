@@ -1447,7 +1447,7 @@ private fun SeasonRecordings(
     }
     val watched = list.count { it.played }
     Column(Modifier.fillMaxSize().padding(start = 28.dp, top = 22.dp, end = 28.dp)) {
-        PageHeader(show.name, block.title, plural(list.size, if (block.fromLibrary) "episode" else "recording") + " · $watched watched" + if (block.fromLibrary) " · from the library" else "")
+        PageHeader(show.name, block.title, plural(list.size, if (block.fromLibrary || list.any { it.library }) "episode" else "recording") + " · $watched watched" + if (block.fromLibrary) " · from the library" else "")
         Spacer(12)
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val panelWidth = maxWidth * 0.42f
@@ -1574,11 +1574,12 @@ private fun RecordingPanel(
 /** A recording's tags: commercials found, partial, in the archive. */
 @Composable
 private fun ColumnScope.RecordingPills(e: EpisodeEntry) {
-    if (e.commercials == null && !e.partial && !e.archived) return
+    if (e.commercials == null && !e.partial && !e.archived && !e.library) return
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         e.commercials?.let { label -> commercialColor(e.commercialState).let { (color, dark) -> Pill("✂ $label", color, dark) } }
         if (e.partial) Pill("Partial" + (e.partialMinutes?.let { " · $it min" } ?: ""), Jc.Amber, dark = true)
         if (e.archived) Pill("Archive", Jc.Panel2)
+        if (e.library) Pill("Library", Jc.Panel2)
     }
 }
 

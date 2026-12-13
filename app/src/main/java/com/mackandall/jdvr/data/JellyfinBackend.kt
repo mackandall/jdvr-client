@@ -682,10 +682,11 @@ class JellyfinBackend private constructor(
     override suspend fun episodes(
         seriesId: UUID,
         seasonId: UUID?,
+        missing: Boolean,
     ): List<LibItem> =
         io {
             api.tvShowsApi
-                .getEpisodes(seriesId = seriesId, userId = Jdvr.userId, seasonId = seasonId, fields = listOf(ItemFields.OVERVIEW), enableUserData = true)
+                .getEpisodes(seriesId = seriesId, userId = Jdvr.userId, seasonId = seasonId, isMissing = if (missing) null else false, fields = listOf(ItemFields.OVERVIEW), enableUserData = true)
                 .content.items
                 .map { toLibItem(it) }
         }

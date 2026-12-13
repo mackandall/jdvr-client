@@ -95,7 +95,7 @@ fun SeasonActions(
     val confirmRefresh = rememberConfirm<Unit>(eps.map { it.id })
 
     // Move to archive: the recordings in the live folder, if this TV may archive and Space takes them.
-    val toArchive = remember(eps, recordings) { if (recordings) eps.filter { !it.inArchive && !it.recording } else emptyList() }
+    val toArchive = remember(eps, recordings) { if (recordings) eps.filter { !it.inArchive && !it.recording && !it.library } else emptyList() }
     var archive by remember(eps) { mutableStateOf<ArchiveChoices?>(null) }
     var picking by remember { mutableStateOf(false) }
     LaunchedEffect(toArchive, rights.archive) {
@@ -111,7 +111,7 @@ fun SeasonActions(
     LaunchedEffect(eps, recordings, rights.record, rerecordCheck) {
         if (!recordings || !rights.record) return@LaunchedEffect
         rerecord =
-            eps.filter { !it.recording }.map { e -> async { attempt { Jdvr.backend.rerecordState(e.id) }?.let { e.id to it } } }
+            eps.filter { !it.recording && !it.library }.map { e -> async { attempt { Jdvr.backend.rerecordState(e.id) }?.let { e.id to it } } }
                 .awaitAll().filterNotNull().toMap()
     }
     // Convert to HEVC: Space's rule for what's worth it (H.264 at 1080p or less, a broadcast file, 20 minutes or more).
@@ -356,7 +356,7 @@ fun SeasonActions(
                     }
                 }
                 // Delete: recordings only, each as its own Delete would (live folder or archive rights).
-                val deletable = if (recordings) eps.filter { !it.recording && if (it.inArchive) rights.deleteArchive else rights.delete } else emptyList()
+                val deletable = if (recordings) eps.filter { !it.recording && !it.library && if (it.inArchive) rights.deleteArchive else rights.delete } else emptyList()
                 if (deletable.isNotEmpty()) {
                     val forGood = if (trashDays != null) "to the trash" else "for good"
                     Button(

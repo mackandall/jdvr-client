@@ -1278,6 +1278,7 @@ class NextPvrBackend(
     override suspend fun episodes(
         seriesId: UUID,
         seasonId: UUID?,
+        missing: Boolean,
     ): List<LibItem> = emptyList()
 
     override suspend fun latestIn(

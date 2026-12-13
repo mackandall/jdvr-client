@@ -186,10 +186,11 @@ interface TvBackend :
     /** A show's seasons (`season` = its number, `childCount` = its episodes), across every folder Jellyfin groups the show from. */
     suspend fun seasons(seriesId: UUID): List<LibItem>
 
-    /** A show's episodes, in order (one season, or all of them). */
+    /** A show's episodes, in order (one season, or all of them); [missing] false leaves out those with no file. */
     suspend fun episodes(
         seriesId: UUID,
         seasonId: UUID?,
+        missing: Boolean = true,
     ): List<LibItem>
 
     suspend fun details(id: UUID): ItemDetails

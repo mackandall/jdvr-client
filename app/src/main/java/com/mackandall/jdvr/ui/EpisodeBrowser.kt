@@ -84,6 +84,9 @@ data class EpisodeEntry(
     // Comskip's badge ("4m ads", "scanning", "no ads"…), when it has scanned this recording.
     val commercials: String? = null,
     val commercialState: String? = null,
+    // On the server but not one of the show's recordings (an older copy from another DVR, say): the
+    // library's, listed with the recordings of its season as Jellyfin's own clients list it.
+    val library: Boolean = false,
 ) {
     val seasonEpisode: String? get() = if (season != null && episode != null) "S$season:E$episode" else episode?.let { "E$it" }
 }
@@ -587,6 +590,7 @@ private fun Badges(e: EpisodeEntry) {
     e.commercials?.let { commercialColor(e.commercialState).let { (color, dark) -> Tag("✂ $it", color, dark) } }
     if (e.recording) Tag("● Recording", Jc.Recording)
     if (e.archived) Tag("Archive", Jc.Panel2)
+    if (e.library) Tag("Library", Jc.Panel2)
     if (e.partial) Tag("Partial" + (e.partialMinutes?.let { " · $it min" } ?: ""), Jc.Amber, dark = true)
     if (e.resumeMs > 0 && !e.played) Tag("${e.resumeMs / 60_000} min in", Jc.FocusFill)
     if (e.played) Chip("watched", Jc.Green)
