@@ -7,6 +7,7 @@ import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.HttpMethod
 import org.jellyfin.sdk.api.client.extensions.displayPreferencesApi
 import org.jellyfin.sdk.api.client.extensions.imageApi
+import org.jellyfin.sdk.api.client.extensions.itemRefreshApi
 import org.jellyfin.sdk.api.client.extensions.itemsApi
 import org.jellyfin.sdk.api.client.extensions.libraryApi
 import org.jellyfin.sdk.api.client.extensions.liveTvApi
@@ -786,6 +787,39 @@ class JellyfinBackend private constructor(
                     .content.items
                     .mapNotNull { d -> d.mediaSources?.firstOrNull()?.size?.let { d.id to it } }
             }.toMap()
+        }
+
+    override suspend fun videoFacts(ids: List<UUID>): Map<UUID, VideoFacts> =
+        io {
+            ids.distinct().chunked(40).flatMap { part ->
+                api.itemsApi
+                    .getItems(userId = Jdvr.userId, ids = part, fields = listOf(ItemFields.MEDIA_SOURCES, ItemFields.PATH))
+                    .content.items
+                    .map { d ->
+                        val source = d.mediaSources?.firstOrNull()
+                        val v = (source?.mediaStreams ?: d.mediaStreams.orEmpty()).firstOrNull { it.type == org.jellyfin.sdk.model.api.MediaStreamType.VIDEO }
+                        val path = source?.path ?: d.path
+                        d.id to
+                            VideoFacts(
+                                codec = v?.codec?.lowercase(),
+                                width = v?.width,
+                                extension = path?.substringAfterLast('.', "")?.lowercase()?.takeIf { it.isNotEmpty() }?.let { ".$it" },
+                                minutes = (d.runTimeTicks ?: source?.runTimeTicks ?: 0L) / 600_000_000.0,
+                            )
+                    }
+            }.toMap()
+        }
+
+    override suspend fun refreshMetadata(itemId: UUID): Boolean =
+        io {
+            api.itemRefreshApi.refreshItem(
+                itemId = itemId,
+                metadataRefreshMode = org.jellyfin.sdk.model.api.MetadataRefreshMode.FULL_REFRESH,
+                imageRefreshMode = org.jellyfin.sdk.model.api.MetadataRefreshMode.FULL_REFRESH,
+                replaceAllMetadata = false,
+                replaceAllImages = false,
+            )
+            true
         }
 
     override fun artUrl(

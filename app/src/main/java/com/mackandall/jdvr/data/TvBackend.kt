@@ -202,6 +202,12 @@ interface TvBackend :
     /** The recordings' file sizes in bytes (their first media source); empty where the server can't say. */
     suspend fun fileSizes(ids: List<UUID>): Map<UUID, Long> = emptyMap()
 
+    /** The items' video codec, width, file extension and minutes (to tell what HEVC conversion takes); empty where the server can't say. */
+    suspend fun videoFacts(ids: List<UUID>): Map<UUID, VideoFacts> = emptyMap()
+
+    /** Asks the server to look the item's metadata and pictures up again, filling in what's missing (admins); false when it couldn't. */
+    suspend fun refreshMetadata(itemId: UUID): Boolean = false
+
     /** One of an item's pictures by kind ("Logo", "Banner", "Backdrop", "Thumb", "Primary") and tag; null where the server can't say. */
     fun artUrl(
         itemId: UUID,
@@ -330,3 +336,11 @@ interface TvBackend :
     /** Jellyfin's segments for a finished recording (Comskip's breaks, Intro Skipper's intros). */
     suspend fun segments(itemId: UUID): List<Segment>
 }
+
+/** What a recording's file is, for HEVC conversion: "h264" at 1920 wide in a ".ts", 44 minutes. */
+data class VideoFacts(
+    val codec: String?,
+    val width: Int?,
+    val extension: String?,
+    val minutes: Double,
+)

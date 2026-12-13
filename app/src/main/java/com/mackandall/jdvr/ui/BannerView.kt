@@ -863,6 +863,7 @@ internal fun BannerShow(
     var library by remember { mutableStateOf<Pair<LibItem, Int?>?>(null) }
     // An unrecorded season opened: its library episodes, on the same page as a season's recordings.
     var libSeason by remember { mutableStateOf<SeasonBlock?>(null) }
+    var seasonMenu by remember { mutableStateOf(false) }
 
     library?.let { (lib, n) ->
         BackHandler {
@@ -905,6 +906,17 @@ internal fun BannerShow(
 
     val single = blocks.size == 1 && blocks[0].recordings.isNotEmpty()
     val open = if (single) blocks[0] else libSeason?.takeIf { it.key == opened } ?: blocks.firstOrNull { it.key == opened && it.recordings.isNotEmpty() }
+    if (open != null && seasonMenu) {
+        SeasonActions(
+            show = show.name,
+            season = open.title.replaceFirstChar { it.uppercase() },
+            episodes = open.recordings,
+            recordings = !open.fromLibrary,
+            onPlay = { onPlay(it.id) },
+            onChanged = { reload++ },
+            onDismiss = { seasonMenu = false },
+        )
+    }
     if (open != null) {
         if (!single) BackHandler { opened = null }
         SeasonRecordings(
@@ -917,6 +929,7 @@ internal fun BannerShow(
             onPlay = { onPlay(it.id) },
             onInfo = { info = it.id },
             onHold = if (!holdEnabled) null else { e -> holdOk(menu = { quick = e }, details = { info = e.id }) },
+            onSeasonActions = if (!holdEnabled) null else ({ seasonMenu = true }),
             onToggleWatched = { e ->
                 scope.launch {
                     attempt { Jdvr.backend.setPlayed(e.id, !e.played) } ?: return@launch
@@ -1025,6 +1038,7 @@ internal fun LibraryBannerShow(
     val entry = remember { FocusRequester() }
     var opened by remember { mutableStateOf<String?>(null) }
     var lastSeason by remember { mutableStateOf(startSeason?.toString()) }
+    var seasonMenu by remember { mutableStateOf(false) }
     var lastEpisode by remember { mutableStateOf<UUID?>(null) }
     var info by remember { mutableStateOf<UUID?>(null) }
     var quick by remember { mutableStateOf<EpisodeEntry?>(null) }
@@ -1053,6 +1067,17 @@ internal fun LibraryBannerShow(
     }
     val single = list.size == 1
     val open = if (single) list[0] else list.firstOrNull { it.key == opened }
+    if (open != null && seasonMenu) {
+        SeasonActions(
+            show = show.name,
+            season = open.title.replaceFirstChar { it.uppercase() },
+            episodes = open.recordings,
+            recordings = false,
+            onPlay = { onPlay(com.mackandall.jdvr.PlayRecording(it.id)) },
+            onChanged = { reload++ },
+            onDismiss = { seasonMenu = false },
+        )
+    }
     if (open != null) {
         if (!single) BackHandler { opened = null }
         SeasonRecordings(
@@ -1065,6 +1090,7 @@ internal fun LibraryBannerShow(
             onPlay = { onPlay(com.mackandall.jdvr.PlayRecording(it.id)) },
             onInfo = { info = it.id },
             onHold = if (!holdEnabled) null else { e -> holdOk(menu = { quick = e }, details = { info = e.id }) },
+            onSeasonActions = if (!holdEnabled) null else ({ seasonMenu = true }),
             onToggleWatched = { e ->
                 scope.launch {
                     attempt { Jdvr.backend.setPlayed(e.id, !e.played) }
@@ -1369,13 +1395,16 @@ private fun SeasonRecordings(
     onToggleWatched: (EpisodeEntry) -> Unit,
     // Changes when a player closes: focus goes back to the episode that was played.
     refresh: Int = 0,
+    // Hold OK on: a "Season 1 · season actions" heading above the episodes opens the season's menu.
+    onSeasonActions: (() -> Unit)? = null,
 ) {
     val list = block.recordings
+    val top = if (onSeasonActions != null) 1 else 0
     val startId = remembered?.takeIf { id -> list.any { it.id == id } } ?: (list.firstOrNull { !it.played } ?: list.first()).id
     var focusedId by remember(block.key) { mutableStateOf(startId) }
     val focusedIndex = list.indexOfFirst { it.id == focusedId }.coerceAtLeast(0)
     val focused = list[focusedIndex]
-    val state = rememberLazyListState(initialFirstVisibleItemIndex = (list.indexOfFirst { it.id == startId } - 2).coerceAtLeast(0))
+    val state = rememberLazyListState(initialFirstVisibleItemIndex = (list.indexOfFirst { it.id == startId } + top - 2).coerceAtLeast(0))
     val first = remember { FocusRequester() }
     LaunchedEffect(block.key) { first.focusSoon(withinMs = 2000) }
     // The episode played last: when the player closes, focus would land on the first episode and
@@ -1392,7 +1421,7 @@ private fun SeasonRecordings(
         val id = playedId ?: return@LaunchedEffect
         val i = list.indexOfFirst { it.id == id }.takeIf { it >= 0 } ?: return@LaunchedEffect
         focusedId = id
-        runCatching { state.scrollToItem((i - 2).coerceAtLeast(0)) }
+        runCatching { state.scrollToItem((i + top - 2).coerceAtLeast(0)) }
         entry.focusSoon(withinMs = 1500)
     }
     // Descriptions the list didn't come with, fetched as recordings get focus.
@@ -1418,6 +1447,21 @@ private fun SeasonRecordings(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                     contentPadding = PaddingValues(top = 6.dp, bottom = 30.dp, start = 6.dp, end = 6.dp),
                 ) {
+                    onSeasonActions?.let { open ->
+                        item(key = "season-actions") {
+                            Surface(
+                                onClick = open,
+                                onLongClick = open,
+                                modifier = Modifier.onMenuKey(open),
+                                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
+                                colors = ClickableSurfaceDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = Jc.FocusFill, contentColor = Jc.Muted, focusedContentColor = Jc.Text),
+                                border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(2.dp, Jc.Focus))),
+                                scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
+                            ) {
+                                Text(block.title.replaceFirstChar { it.uppercase() } + "  ·  season actions", fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+                            }
+                        }
+                    }
                     itemsIndexed(list, key = { _, e -> e.id }) { i, e ->
                         val isFocused = e.id == focusedId
                         val h = grow(isFocused, 62.dp, 44.dp)

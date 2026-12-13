@@ -27,6 +27,9 @@ interface Archiving {
         target: String,
     ): Message?
 
+    /** JellyDVR Space: puts recordings on the Convert to HEVC queue (it converts them in its hours, 1–7 AM by default); admins. False when it couldn't. */
+    suspend fun queueHevc(ids: List<UUID>): Boolean = false
+
     /** JellyDVR Space: where the show of [itemId] (series, episode or guide programme) is stored, and the folders to choose from. */
     suspend fun showStorage(itemId: UUID): ShowStorage? = null
 
@@ -173,6 +176,9 @@ class SpacePlugin(
         target: String,
     ): Message? = server.call(HttpMethod.POST, "/JellyDvrSpace/Archive/$itemId", mapOf("target" to target))
 
+    override suspend fun queueHevc(ids: List<UUID>): Boolean =
+        server.bytes(HttpMethod.POST, "/JellyDvrSpace/Convert/Queue", body = server.json.encodeToString(QueueIds(ids.map { it.toString() }))) != null
+
     override suspend fun showStorage(itemId: UUID): ShowStorage? =
         server.call<ShowStorage>(HttpMethod.GET, "/JellyDvrSpace/ShowStorage/$itemId")?.also { ShowStorageCache.put(itemId, it) }
 
@@ -228,3 +234,8 @@ object ShowStorageCache {
     /** The item's storage if read in the last two minutes, else null. */
     fun fresh(itemId: UUID): ShowStorage? = byItem[itemId]?.takeIf { System.currentTimeMillis() - it.first < FRESH_MS }?.second
 }
+
+@Serializable
+private data class QueueIds(
+    @SerialName("Ids") val ids: List<String>,
+)

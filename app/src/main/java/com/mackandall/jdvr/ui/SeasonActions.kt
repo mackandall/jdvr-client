@@ -17,7 +17,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -37,9 +36,17 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.tv.material3.Text
 import com.mackandall.jdvr.data.Jdvr
+import com.mackandall.jdvr.data.ArchiveChoices
 import com.mackandall.jdvr.data.CommercialBadge
+import com.mackandall.jdvr.data.RerecordState
+import com.mackandall.jdvr.data.VideoFacts
 import com.mackandall.jdvr.data.plain
 import com.mackandall.jdvr.data.attempt
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.UUID
@@ -47,8 +54,10 @@ import java.util.UUID
 /**
  * Hold OK (or Menu) on a season: play its first unwatched episode or shuffle it, mark it all
  * watched or unwatched, Comskip on every episode (scan the ones without commercial marks, re-scan
- * all, remove them all), and, for recordings, delete the season. Those that change something for
- * every episode ask for a second press. [episodes] are the season's; [recordings] says whether
+ * all, remove them all), fix the audio format on all, refresh the metadata, convert the H.264 ones
+ * to HEVC, and, for recordings, move the season to the archive, re-record the incomplete ones and
+ * delete the season. Those that change something for every episode ask for a second press. The
+ * work goes on when the menu is closed ([SeasonWork]); opening it again shows how far it got. [episodes] are the season's; [recordings] says whether
  * they are recordings (only those can be deleted here). [onChanged] follows a change the page
  * should show.
  */
@@ -65,9 +74,9 @@ fun SeasonActions(
     val eps = remember(episodes) { episodes.sortedWith(compareBy<EpisodeEntry>({ it.season ?: Int.MAX_VALUE }, { it.episode ?: Int.MAX_VALUE }, { it.recordedAt })) }
     val rights = deviceRights()
     val edit = editPermission()
-    val scope = rememberCoroutineScope()
-    var note by remember { mutableStateOf<String?>(null) }
-    var busy by remember { mutableStateOf<String?>(null) }
+    val key = "$show\u0000$season"
+    var note by remember { mutableStateOf(SeasonWork.notes.remove(key)) }
+    val busy = SeasonWork.running[key]
     var watched by remember(eps) { mutableStateOf(eps.filter { it.played }.map { it.id }.toSet()) }
     // Comskip's state of each episode ("found", "none", "scanning", "failed"…), asked for on opening.
     var badges by remember(eps) { mutableStateOf<Map<String, CommercialBadge>?>(null) }
@@ -80,12 +89,44 @@ fun SeasonActions(
     val confirmRescan = rememberConfirm<Unit>(eps.map { it.id })
     val confirmRemove = rememberConfirm<Unit>(eps.map { it.id })
     val confirmDelete = rememberConfirm<Unit>(eps.map { it.id })
+    val confirmAudio = rememberConfirm<Unit>(eps.map { it.id })
+    val confirmHevc = rememberConfirm<Unit>(eps.map { it.id })
+    val confirmRerecord = rememberConfirm<Unit>(eps.map { it.id })
+    val confirmRefresh = rememberConfirm<Unit>(eps.map { it.id })
+
+    // Move to archive: the recordings in the live folder, if this TV may archive and Space takes them.
+    val toArchive = remember(eps, recordings) { if (recordings) eps.filter { !it.inArchive && !it.recording } else emptyList() }
+    var archive by remember(eps) { mutableStateOf<ArchiveChoices?>(null) }
+    var picking by remember { mutableStateOf(false) }
+    LaunchedEffect(toArchive, rights.archive) {
+        if (!rights.archive || toArchive.isEmpty()) return@LaunchedEffect
+        val c = attempt { Jdvr.backend.archiveChoices(toArchive.first().id) } ?: return@LaunchedEffect
+        if (!c.isRecording) return@LaunchedEffect
+        val bytes = attempt { Jdvr.backend.fileSizes(toArchive.map { it.id }) }?.values?.sum() ?: c.bytes
+        archive = c.copy(name = "$show: $season", count = toArchive.size, bytes = bytes, blocked = null, inFlight = null, note = null)
+    }
+    // Re-record: the incomplete recordings Episode History would record again (and those already asked).
+    var rerecord by remember(eps) { mutableStateOf<Map<UUID, RerecordState>?>(null) }
+    var rerecordCheck by remember { mutableStateOf(0) }
+    LaunchedEffect(eps, recordings, rights.record, rerecordCheck) {
+        if (!recordings || !rights.record) return@LaunchedEffect
+        rerecord =
+            eps.filter { !it.recording }.map { e -> async { attempt { Jdvr.backend.rerecordState(e.id) }?.let { e.id to it } } }
+                .awaitAll().filterNotNull().toMap()
+    }
+    // Convert to HEVC: Space's rule for what's worth it (H.264 at 1080p or less, a broadcast file, 20 minutes or more).
+    var facts by remember(eps) { mutableStateOf<Map<UUID, VideoFacts>?>(null) }
+    LaunchedEffect(eps, edit != null) {
+        if (edit == null) return@LaunchedEffect
+        facts = attempt { Jdvr.backend.videoFacts(eps.map { it.id }) } ?: emptyMap()
+    }
     val trashDays = rememberTrashDays()
     var okFresh by remember { mutableStateOf(false) }
     var firstFocused by remember { mutableStateOf(false) }
     val first = remember { FocusRequester() }
     LaunchedEffect(note) {
         if (note != null) {
+            SeasonWork.notes.remove(key)
             delay(6000)
             note = null
         }
@@ -101,15 +142,13 @@ fun SeasonActions(
         done: (Int) -> String,
     ) {
         if (busy != null || list.isEmpty()) return
-        scope.launch {
+        SeasonWork.run(key, onChanged, { n -> note = n }) { say ->
             var ok = 0
             list.forEachIndexed { i, e ->
-                busy = "$label ${i + 1} of ${list.size}…"
+                say("$label ${i + 1} of ${list.size}…")
                 if (runCatching { act(e) }.getOrDefault(false)) ok++
             }
-            busy = null
-            note = done(ok)
-            onChanged()
+            done(ok)
         }
     }
 
@@ -240,6 +279,82 @@ fun SeasonActions(
                         }
                     }
                 }
+                if (edit != null && rights.edit) {
+                    // Fix audio format: one cut at a time (each waits for the last to finish).
+                    Button(
+                        if (confirmAudio.isArmed) "Press again: fix the audio format on ${plural(eps.size, "episode")}" else "Fix audio format on all",
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        confirmAudio.press {
+                            eachEpisode("Fixing audio", eps, { e ->
+                                val ok = Jdvr.backend.fixAudioFormat(e.id) != null
+                                if (ok) waitForCut(e.id)
+                                ok
+                            }) { n ->
+                                CommercialMarks.changed++
+                                "Audio format checked on ${plural(n, "episode")}; stray audio cut off where there was some"
+                            }
+                        }
+                    }
+                    Button(
+                        if (confirmRefresh.isArmed) "Press again: refresh ${plural(eps.size, "episode")}" else "Refresh metadata",
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        confirmRefresh.press {
+                            eachEpisode("Refreshing", eps, { e -> Jdvr.backend.refreshMetadata(e.id) }) { n ->
+                                "Asked the server to refresh ${plural(n, "episode")}: titles and pictures fill in over the next minute or so"
+                            }
+                        }
+                    }
+                    val f = facts
+                    val hevc =
+                        f?.let {
+                            eps.filter { e ->
+                                val v = f[e.id]
+                                v != null && v.codec == "h264" && (v.width ?: 0) <= 1920 && v.extension in HevcExtensions && v.minutes >= 20 && !e.recording
+                            }
+                        }.orEmpty()
+                    if (hevc.isNotEmpty()) {
+                        Button(
+                            if (confirmHevc.isArmed) "Press again: queue ${plural(hevc.size, "episode")} for HEVC" else "Convert to HEVC (${plural(hevc.size, "H.264 episode")})",
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            confirmHevc.press {
+                                SeasonWork.run(key, onChanged, { n -> note = n }) { say ->
+                                    say("Queueing for HEVC…")
+                                    if (attempt { Jdvr.backend.queueHevc(hevc.map { it.id }) } == true) {
+                                        "Queued ${plural(hevc.size, "episode")} on JellyDVR Space's Convert to HEVC list: it converts in its hours (1–7 AM by default), keeping the originals for Undo"
+                                    } else {
+                                        "Couldn't queue them: Convert to HEVC needs JellyDVR Space and an admin."
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                val a = archive
+                if (a != null && rights.archive && toArchive.isNotEmpty()) {
+                    Button("Move season to archive… (${plural(toArchive.size, "episode")})", modifier = Modifier.fillMaxWidth()) { picking = true }
+                }
+                val rr = rerecord
+                if (rr != null) {
+                    val asked = eps.count { rr[it.id]?.pending == true }
+                    val flawed = eps.filter { e -> rr[e.id]?.let { it.eligible && it.canManage && !it.pending && it.short != null } == true }
+                    if (asked > 0) Text("${plural(asked, "episode")} waiting to be re-recorded", color = Jc.Muted, fontSize = 14.sp)
+                    if (flawed.isNotEmpty()) {
+                        Button(
+                            if (confirmRerecord.isArmed) "Press again: re-record ${plural(flawed.size, "episode")}" else "Re-record incomplete (${plural(flawed.size, "episode")})",
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            confirmRerecord.press {
+                                eachEpisode("Asking", flawed, { e -> Jdvr.backend.rerecord(e.id, null, rr[e.id]?.short) != null }) { n ->
+                                    rerecordCheck++
+                                    "Re-recording ${plural(n, "episode")} at their next airings; each new copy replaces the old one once it's in full"
+                                }
+                            }
+                        }
+                    }
+                }
                 // Delete: recordings only, each as its own Delete would (live folder or archive rights).
                 val deletable = if (recordings) eps.filter { !it.recording && if (it.inArchive) rights.deleteArchive else rights.delete } else emptyList()
                 if (deletable.isNotEmpty()) {
@@ -260,12 +375,74 @@ fun SeasonActions(
             MenuColumns(left = left, right = right)
         }
     }
+    if (picking) {
+        archive?.let { choices ->
+            ArchivePicker(
+                choices = choices,
+                onPick = { t ->
+                    picking = false
+                    eachEpisode("Moving", toArchive, { e -> Jdvr.backend.archive(e.id, t.path) != null }) { n ->
+                        MoveWatcher.kick()
+                        "Moving ${plural(n, "episode")} to ${t.path}, one at a time" + if (n < toArchive.size) " (${toArchive.size - n} couldn't go)" else ""
+                    }
+                },
+                onDismiss = { picking = false },
+            )
+        }
+    }
     LaunchedEffect(Unit) {
         // The dialog's window needs a frame or two before anything in it can take focus.
         repeat(40) {
             if (firstFocused) return@LaunchedEffect
             first.tryFocus()
             delay(50)
+        }
+    }
+}
+
+// The files JellyDVR Space's Convert to HEVC takes.
+private val HevcExtensions = setOf(".ts", ".mpg", ".m2ts")
+
+// Waits while the Comskip plugin is cutting [id] (a fix of the audio format), up to an hour.
+private suspend fun waitForCut(id: UUID) {
+    val key = id.plain()
+    repeat(720) {
+        delay(5000)
+        val cuts = attempt { Jdvr.backend.cuts() } ?: return
+        if (cuts.none { it.itemId.replace("-", "").equals(key, ignoreCase = true) }) return
+    }
+}
+
+/**
+ * A season menu's work, carried on after the menu is closed: what each season is doing now
+ * ("Fixing audio 2 of 10…") and the note it finished with, for the menu opened again.
+ */
+object SeasonWork {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    var running by mutableStateOf<Map<String, String>>(emptyMap())
+        private set
+    val notes = HashMap<String, String>()
+
+    /** Runs [work] for the season [key]; it says how far it got and gives the note to end with. */
+    fun run(
+        key: String,
+        onChanged: () -> Unit,
+        onNote: (String) -> Unit,
+        work: suspend (say: (String) -> Unit) -> String,
+    ) {
+        if (key in running) return
+        running = running + (key to "Starting…")
+        scope.launch {
+            val end =
+                try {
+                    work { running = running + (key to it) }
+                } catch (e: Exception) {
+                    "Stopped: ${e.message ?: "something went wrong"}"
+                }
+            running = running - key
+            notes[key] = end
+            onNote(end)
+            onChanged()
         }
     }
 }
