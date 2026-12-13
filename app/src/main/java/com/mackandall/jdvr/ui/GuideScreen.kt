@@ -193,6 +193,9 @@ internal fun GuideScreen(
 
     // How long the key now pressed has been held (its repeats), for CH+/CH− speeding up.
     var keyRepeats by remember { mutableStateOf(0) }
+    // The last key pressed in the guide, and when: whether focus on the top buttons was put there.
+    var lastKey by remember { mutableStateOf<Key?>(null) }
+    var lastKeyAt by remember { mutableStateOf(0L) }
 
     // Actions opened by holding OK: the held press's repeats and release are swallowed, or they would
     // press the panel's first button (Watch live) and tune the channel. A fresh OK press works again.
@@ -342,6 +345,25 @@ internal fun GuideScreen(
                     val r = cellFocus[id] ?: return@repeat
                     if (r.tryFocus()) return@launch
                 }
+            }
+        }
+    }
+
+    // The channel group or Hours button took focus. Moved up there: the top rows show. Given it by
+    // Android, as the first thing on the page when what had focus went away (the player closing,
+    // Back to the guide with the picture): focus goes back to the programme, and the guide stays.
+    fun headerFocused() {
+        if (restoringTo != null) return
+        val put = lastKey != null && lastKey != Key.Back && System.currentTimeMillis() - lastKeyAt < 1500
+        val p = returnTo ?: focused
+        if (put || p == null) {
+            guideScope.launch { listState.scrollToItem(0) }
+            return
+        }
+        guideScope.launch {
+            repeat(10) {
+                if (cellFocus[p.id]?.tryFocus() == true) return@launch
+                delay(60)
             }
         }
     }
@@ -692,6 +714,8 @@ internal fun GuideScreen(
                 if (e.type == KeyEventType.KeyDown) {
                     returnTo = null
                     keyRepeats = e.nativeKeyEvent.repeatCount
+                    lastKey = e.key
+                    lastKeyAt = System.currentTimeMillis()
                 }
                 // ⏩ shows more hours, ⏪ fewer (not while a programme's actions are open).
                 if (e.type == KeyEventType.KeyDown && selected == null) {
@@ -791,7 +815,7 @@ internal fun GuideScreen(
                                                 .padding(bottom = 2.dp)
                                                 .focusRequester(groupFocus)
                                                 .then(way)
-                                                .onFocusChanged { if (it.isFocused && restoringTo == null) guideScope.launch { listState.scrollToItem(0) } }
+                                                .onFocusChanged { if (it.isFocused) headerFocused() }
                                                 .then(downToFirstRow),
                                     ) {
                                         Jdvr.prefs.changeChannelGroup(groups[(groups.indexOf(shown) + 1) % groups.size])
@@ -807,7 +831,7 @@ internal fun GuideScreen(
                                             .focusRequester(hoursFocus)
                                             // Not until the programmes are in: opening, focus is for the grid (it took this button, drawn unfocused).
                                             .focusProperties { canFocus = loaded != null }
-                                            .onFocusChanged { if (it.isFocused && restoringTo == null) guideScope.launch { listState.scrollToItem(0) } }
+                                            .onFocusChanged { if (it.isFocused) headerFocused() }
                                             .then(downToFirstRow),
                                 ) {
                                     val options = com.mackandall.jdvr.data.Prefs.GUIDE_HOURS
