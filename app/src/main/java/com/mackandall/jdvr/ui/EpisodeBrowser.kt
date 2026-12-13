@@ -207,7 +207,7 @@ fun EpisodeBrowser(
             } else if (tiles) {
                 TilesView(seriesId, backdrop, title, subtitle, list, entry, { e, fromStart -> if (fromStart) onPlayFromStart(e) else onPlay(e) }, onInfo, onToggleWatched, actions, hold, onPlayItem, moreSeasons, startSeason, onShowChanged)
             } else {
-                ListView(listKey(seriesId, title, startSeason != null), title, subtitle, list, entry, onPlay, onInfo, onToggleWatched, hold, recordings = actions != null, moreSeasons = moreSeasons, startSeason = startSeason)
+                ListView(listKey(seriesId, title, startSeason != null), title, subtitle, list, entry, onPlay, onInfo, onToggleWatched, hold, recordings = actions != null, moreSeasons = moreSeasons, startSeason = startSeason, onShowChanged = onShowChanged)
             }
         }
     }
@@ -273,7 +273,35 @@ private fun ListView(
     recordings: Boolean,
     moreSeasons: MoreSeasons?,
     startSeason: Int?,
+    onShowChanged: () -> Unit = {},
 ) {
+    // A season on the server held (hold OK or Menu): its actions, with its episodes from the server.
+    var serverSeason by remember { mutableStateOf<Pair<SeasonCard, List<EpisodeEntry>>?>(null) }
+    serverSeason?.let { (s, eps) ->
+        SeasonActions(
+            show = title,
+            season = s.name,
+            episodes = eps,
+            recordings = false,
+            onPlay = { e -> moreSeasons?.play?.invoke(e.id) },
+            onChanged = onShowChanged,
+            onDismiss = { serverSeason = null },
+        )
+    }
+    // A season heading pressed (OK, hold OK or Menu): its actions.
+    var heldSeason by remember { mutableStateOf<Int?>(null) }
+    var heldAny by remember { mutableStateOf(false) }
+    if (heldAny) {
+        SeasonActions(
+            show = title,
+            season = seasonTitle(heldSeason),
+            episodes = list.filter { it.season == heldSeason },
+            recordings = recordings,
+            onPlay = onPlay,
+            onChanged = onShowChanged,
+            onDismiss = { heldAny = false },
+        )
+    }
     // Back from an episode's page (a new list): the episode that was pressed, else (opened at a
     // season) that season's first unwatched episode, else the first.
     val remembered =
@@ -385,8 +413,28 @@ private fun ListView(
             ) {
                 itemsIndexed(list, key = { _, e -> e.id }) { i, e ->
                     // A season heading where the season changes (when there's more than one).
-                    if (list.any { it.season != list.first().season } && (i == 0 || list[i - 1].season != e.season)) {
-                        Text(seasonTitle(e.season), color = Jc.Muted, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = if (i == 0) 0.dp else 8.dp, bottom = 2.dp))
+                    // With hold OK on, a heading can be focused (and is there for one season too): OK
+                    // or hold OK on it opens the season's actions.
+                    if ((holdEnabled || list.any { it.season != list.first().season }) && (i == 0 || list[i - 1].season != e.season)) {
+                        if (holdEnabled) {
+                            val open = {
+                                heldSeason = e.season
+                                heldAny = true
+                            }
+                            Surface(
+                                onClick = open,
+                                onLongClick = open,
+                                modifier = Modifier.padding(top = if (i == 0) 0.dp else 8.dp, bottom = 2.dp).onMenuKey(open),
+                                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
+                                colors = ClickableSurfaceDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = Jc.FocusFill, contentColor = Jc.Muted, focusedContentColor = Jc.Text),
+                                border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(2.dp, Jc.Focus))),
+                                scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
+                            ) {
+                                Text(seasonTitle(e.season) + "  ·  season actions", fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+                            }
+                        } else {
+                            Text(seasonTitle(e.season), color = Jc.Muted, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = if (i == 0) 0.dp else 8.dp, bottom = 2.dp))
+                        }
                     }
                     // Focus anywhere in the row (the episode, or its Info / Watched buttons) shows
                     // that episode on the right.
@@ -452,7 +500,24 @@ private fun ListView(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            SeasonRow(s, (if (s.number == m.back) Modifier.focusRequester(seasonBack) else Modifier).weight(1f)) { m.open(s) }
+                            SeasonRow(
+                                s,
+                                (if (s.number == m.back) Modifier.focusRequester(seasonBack) else Modifier).weight(1f),
+                                onHold =
+                                    if (!holdEnabled) {
+                                        null
+                                    } else {
+                                        {
+                                            scope.launch {
+                                                val eps =
+                                                    attempt { Jdvr.backend.episodes(m.seriesId, s.id) }
+                                                        ?.map { EpisodeEntry(it.id, it.name, it.season ?: s.number, it.episode, it.played, it.resumeMs, it.runtimeMin, it.overview) }
+                                                        .orEmpty()
+                                                if (eps.isNotEmpty()) serverSeason = s to eps
+                                            }
+                                        }
+                                    },
+                            ) { m.open(s) }
                             if (s.unplayed > 0) {
                                 Button("Next up") {
                                     scope.launch { nextUpOf(s)?.let { m.play(it.id) } }
@@ -972,11 +1037,13 @@ private fun SeasonPoster(
 private fun SeasonRow(
     s: SeasonCard,
     modifier: Modifier,
+    onHold: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     Surface(
         onClick = onClick,
-        modifier = modifier.heightIn(min = 56.dp),
+        onLongClick = onHold,
+        modifier = modifier.heightIn(min = 56.dp).then(onHold?.let { Modifier.onMenuKey(it) } ?: Modifier),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
         colors = ClickableSurfaceDefaults.colors(containerColor = Jc.Panel.seeThrough(0.92f), focusedContainerColor = Jc.FocusFill, contentColor = Jc.Text, focusedContentColor = Jc.Text),
         border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(2.dp, Jc.Focus))),
