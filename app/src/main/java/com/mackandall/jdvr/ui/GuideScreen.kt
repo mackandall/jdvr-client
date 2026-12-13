@@ -326,6 +326,13 @@ internal fun GuideScreen(
     // whatever comes first in the grid, channels away).
     fun closePanel() {
         val id = selected?.id
+        // Focus to the cell first, while the panel is still up: taking the panel away with its
+        // button focused let Android hand focus to the first thing on the page, Hours, which shows
+        // the top rows, and the guide jumped there (on a slower box the cell was gone by then).
+        if (id != null && cellFocus[id]?.tryFocus() == true) {
+            selected = null
+            return
+        }
         selected = null
         if (id != null) {
             guideScope.launch {
