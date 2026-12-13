@@ -724,7 +724,8 @@ private fun LiveControls(
                 ui.actionsOpen = false
                 ui.favouritesOpen = true
             }
-            AudioButton(player)
+            // Slim has no format badges: the audio one shows there even with nothing to switch to.
+            AudioButton(player, always = slim)
             info.fromStart?.let { rec -> OptionButton(OptionGlyph.FromStart, "Watch from the start") { onFromStart(rec) } }
         }
     }

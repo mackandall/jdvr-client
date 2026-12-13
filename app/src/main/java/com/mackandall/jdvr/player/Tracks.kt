@@ -145,13 +145,17 @@ private fun channelsShort(n: Int): String? =
 /**
  * The audio button, only when there's more than one track to choose from (the info bar's format
  * badge already says what's playing): a badge with the current one ("DD | 5.1"); OK steps to the
- * next. The language shows when the tracks differ in it.
+ * next. The language shows when the tracks differ in it. [always]: live TV's slim strip, which has
+ * no format badges, shows it for one track too (a Magewell input, a paused channel's HLS copy).
  */
 @Composable
-fun AudioButton(player: Player) {
+fun AudioButton(
+    player: Player,
+    always: Boolean = false,
+) {
     tracksVersion(player).let { }
     val audio = options(player, C.TRACK_TYPE_AUDIO)
-    if (audio.size < 2) return
+    if (audio.isEmpty() || (audio.size < 2 && !always)) return
     val current = audio.indexOfFirst { it.selected }.coerceAtLeast(0)
     val track = audio[current]
     val f = track.group.getTrackFormat(track.index)
@@ -160,8 +164,9 @@ fun AudioButton(player: Player) {
     val languages = audio.map { it.group.getTrackFormat(it.index).language }.distinct()
     val lang = if (languages.size > 1) f.language?.takeIf { it.isNotBlank() && it != "und" }?.take(2)?.uppercase() else null
     val what = listOfNotNull(languageName(f.language), codecLong(codec) + (channels?.let { " $it" } ?: "")).joinToString(" · ")
-    val caption = "Audio: $what · OK for next (${current + 1} of ${audio.size})"
+    val caption = if (audio.size < 2) "Audio: $what · the only track" else "Audio: $what · OK for next (${current + 1} of ${audio.size})"
     OptionButton(caption, onClick = {
+        if (audio.size < 2) return@OptionButton
         val next = audio[(current + 1).mod(audio.size)]
         player.trackSelectionParameters =
             player.trackSelectionParameters
