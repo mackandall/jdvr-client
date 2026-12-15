@@ -548,6 +548,18 @@ class Prefs(
         p.edit().putBoolean("guideRemoveNewText", v).apply()
     }
 
+    /**
+     * Live channels play the server's HLS copy alone (one connection to the source, as Jellyfin's own
+     * apps), instead of the direct stream with the copy beside it for pause and rewind.
+     */
+    var liveViaServerCopy by mutableStateOf(p.getBoolean("liveViaServerCopy", false))
+        private set
+
+    fun changeLiveViaServerCopy(v: Boolean) {
+        liveViaServerCopy = v
+        p.edit().putBoolean("liveViaServerCopy", v).apply()
+    }
+
     /** After this many episodes played by Up Next with no key pressed, ask "Still watching?"; 0: never. */
     var stillWatchingAfter by mutableStateOf(p.getInt("stillWatchingAfter", 3))
         private set

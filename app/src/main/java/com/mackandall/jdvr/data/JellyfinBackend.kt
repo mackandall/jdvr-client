@@ -25,6 +25,7 @@ import org.jellyfin.sdk.model.api.GetProgramsDto
 import org.jellyfin.sdk.model.api.ImageType
 import org.jellyfin.sdk.model.api.ItemFields
 import org.jellyfin.sdk.model.api.ItemSortBy
+import org.jellyfin.sdk.model.api.MediaProtocol
 import org.jellyfin.sdk.model.api.PlayMethod
 import org.jellyfin.sdk.model.api.PlaybackInfoDto
 import org.jellyfin.sdk.model.api.PlaybackOrder
@@ -255,7 +256,10 @@ class JellyfinBackend private constructor(
             api.liveTvApi.cancelSeriesTimer(seriesTimerId)
         }
 
-    override suspend fun startLive(channelId: UUID): LivePlayback =
+    override suspend fun startLive(
+        channelId: UUID,
+        copyOnly: Boolean,
+    ): LivePlayback =
         io {
             val response =
                 api.mediaInfoApi
@@ -303,6 +307,16 @@ class JellyfinBackend private constructor(
                     else -> PlayMethod.TRANSCODE
                 }
             val hls = if (method == PlayMethod.TRANSCODE) null else attemptResult { hlsOf(channelId, source.id, source.liveStreamId, response.playSessionId) }.onFailure { Timber.w(it, "No HLS for %s", channelId) }.getOrNull()
+            // The direct stream and the HLS copy each read the source. Jellyfin reads it once for both
+            // when it shares the stream (HDHomeRun, IPTV with "Allow stream sharing" it could share:
+            // served from /LiveTv/LiveStreamFiles/); otherwise each opens the source anew, and an IPTV
+            // source that takes one viewer at a time (a TV Everywhere browser bridge) fails both, so
+            // the copy plays alone, as in Jellyfin's own apps (dinki, jdvr-client#1, 2026-12-15).
+            val unshared = source.protocol == MediaProtocol.HTTP && source.path?.contains("/LiveTv/LiveStreamFiles/", ignoreCase = true) != true
+            if (hls != null && (copyOnly || unshared)) {
+                Timber.i("Live %s: the server's HLS copy only (%s)", channelId, if (copyOnly) "asked" else "the server doesn't share this source's stream")
+                return@io LivePlayback(channelId, hls, source.id, source.liveStreamId, response.playSessionId, PlayMethod.TRANSCODE, hls)
+            }
             Timber.i("Live %s: %s via %s; HLS %s", channelId, method, url.substringBefore('?'), if (hls != null) "ready" else "none")
             LivePlayback(channelId, url, source.id, source.liveStreamId, response.playSessionId, method, hls ?: url.takeIf { method == PlayMethod.TRANSCODE })
         }

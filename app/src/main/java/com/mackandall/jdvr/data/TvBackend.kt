@@ -93,7 +93,14 @@ interface TvBackend :
     /** A recording still being made, as a stream that reads on as it grows (NextPVR); else as it is. */
     fun followingUrl(url: String): String = url
 
-    suspend fun startLive(channelId: UUID): LivePlayback
+    /**
+     * [copyOnly]: play the server's HLS copy alone, without the direct stream beside it (one
+     * connection to the source). The backend may also choose it by itself.
+     */
+    suspend fun startLive(
+        channelId: UUID,
+        copyOnly: Boolean = false,
+    ): LivePlayback
 
     /**
      * A second picture's own live stream (picture in picture): a separate play session, no pause

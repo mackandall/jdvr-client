@@ -117,10 +117,8 @@ internal class MainPicture(
             override fun onPlayerError(e: PlaybackException) {
                 Timber.w(e, "Playback error")
                 val s = stream
-                if (!s.reconnect("the stream stopped (${e.errorCodeName})")) {
-                    s.error = liveErrorText(e)
-                    s.tuning = false
-                }
+                if (s.tryServerCopy(e)) return
+                if (!s.reconnect("the stream stopped (${e.errorCodeName})")) s.giveUp(liveErrorText(e))
             }
 
             override fun onRenderedFirstFrame() {
@@ -275,10 +273,7 @@ internal class ExtraPicture(
                 Timber.w(e, "Picture %s: playback error", channel.number)
                 if (closed) return
                 live?.let { s ->
-                    if (!s.reconnect("the stream stopped (${e.errorCodeName})")) {
-                        s.error = "The picture stopped. A recording may have needed its tuner."
-                        s.tuning = false
-                    }
+                    if (!s.reconnect("the stream stopped (${e.errorCodeName})")) s.giveUp("The picture stopped. A recording may have needed its tuner.")
                     return
                 }
                 (source as? PictureSource.Recording)?.let { afterEnd(it.itemId, player.currentPosition) }

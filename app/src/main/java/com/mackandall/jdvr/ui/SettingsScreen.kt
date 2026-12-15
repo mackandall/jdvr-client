@@ -766,6 +766,14 @@ private fun LiveTvSettings(firstModifier: Modifier) {
         options = listOf(2, 3, 4, 6).map { Opt(it, "After $it hours") } + Opt(0, "Never ask"),
         selected = prefs.liveStillWatchingHours,
     ) { prefs.changeLiveStillWatchingHours(it) }
+    if (!Jdvr.isNextPvr) {
+        Options(
+            label = "How channels start",
+            help = "Quickest: the channel plays straight from the server's stream while the server makes a copy for pause and rewind. When the server can't share a channel's stream (an IPTV tuner without “Allow stream sharing”, or a source it can't share), that would open the source twice, so those channels play the server's copy alone, as Jellyfin's own apps do; so does a channel whose stream this TV couldn't read. Through the server: every channel plays the server's copy alone. Slower to tune; try it if a source's channels won't start.",
+            options = listOf(Opt(false, "Quickest"), Opt(true, "Through the server")),
+            selected = prefs.liveViaServerCopy,
+        ) { prefs.changeLiveViaServerCopy(it) }
+    }
     Options(
         label = "Favourites bar, no favourites yet",
         help = "Until there are favourite channels, the bar shows the channels watched lately, or only the place to add the channel playing.",

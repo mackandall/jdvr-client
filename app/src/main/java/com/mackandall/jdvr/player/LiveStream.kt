@@ -33,6 +33,10 @@ private val RECONNECT_DELAYS_MS = longArrayOf(2000, 4000, 8000)
 private const val STALL_MS = 12_000L
 private const val GOOD_SPELL_MS = 90_000L
 
+// Channels whose direct stream couldn't be read here (this run of the app): they start on the
+// server's HLS copy alone.
+private val copyOnlyChannels = mutableSetOf<UUID>()
+
 /**
  * What the remote's pause, rewind and fast-forward act on: the big picture's stream (the channel
  * being watched, or after Swap the second picture's own stream or recording).
@@ -157,6 +161,40 @@ internal class LiveStream(
         return true
     }
 
+    /**
+     * The direct stream came but couldn't be read (an IPTV source sending nothing a player knows
+     * until it has started, or something else entirely): rather than reconnecting to the same, a
+     * fresh start on the server's HLS copy alone, remembered for the channel. True if it does that.
+     */
+    fun tryServerCopy(e: androidx.media3.common.PlaybackException): Boolean {
+        val unreadable =
+            e.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED ||
+                e.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED
+        val p = playback ?: return false
+        if (!unreadable || !tuning || slot != 0 || onHls || p.hlsUrl == null || Jdvr.backend.liveCopyIsFile) return false
+        if (!copyOnlyChannels.add(channelId)) return false
+        Timber.i("Channel %s: the direct stream couldn't be read (%s); the server's copy instead", channelId, e.errorCodeName)
+        player.stop()
+        error = null
+        ui.note = "Trying the server's copy of the channel…"
+        attempt++
+        return true
+    }
+
+    /**
+     * Reconnecting didn't help: the error shows, and the live stream is let go meanwhile (its tuner
+     * free while the message waits). Try again opens a new one.
+     */
+    fun giveUp(why: String) {
+        player.stop()
+        error = why
+        tuning = false
+        opened?.let { p ->
+            MainScope().launch { attempt { if (slot == 0) Jdvr.backend.reportStopped(p) else Jdvr.backend.stopPictureLive(p) } }
+        }
+        opened = null
+    }
+
     /** The error's Try again: a fresh start, with the reconnect tries back to three. */
     fun retry() {
         error = null
@@ -181,7 +219,8 @@ internal class LiveStream(
                 // Opening takes 10+ s, and Back, Stop or a channel change meanwhile cancels this, but
                 // the server opens the stream anyway: wait for it regardless and close what comes back,
                 // or that tuner input stays taken until Jellyfin restarts (four were, 2026-10-06).
-                val p = withContext(NonCancellable) { if (slot == 0) Jdvr.backend.startLive(channelId) else Jdvr.backend.startPictureLive(channelId, slot) }
+                val copyOnly = Jdvr.prefs.liveViaServerCopy || channelId in copyOnlyChannels
+                val p = withContext(NonCancellable) { if (slot == 0) Jdvr.backend.startLive(channelId, copyOnly) else Jdvr.backend.startPictureLive(channelId, slot) }
                 if (!isActive) {
                     Timber.i("Channel %s opened after its player left; closing it", channelId)
                     if (slot == 0) {
@@ -270,9 +309,7 @@ internal class LiveStream(
                 stillSince = now
             } else if (now - stillSince >= STALL_MS) {
                 if (!reconnect("no new picture for ${STALL_MS / 1000} s")) {
-                    player.stop()
-                    error = "The channel stopped sending a picture and reconnecting didn't help. It may be having trouble at the source."
-                    tuning = false
+                    giveUp("The channel stopped sending a picture and reconnecting didn't help. It may be having trouble at the source.")
                 }
                 return
             }

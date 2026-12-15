@@ -386,7 +386,10 @@ class NextPvrBackend(
      * Reading the buffer file itself (/stream?f=) fails on Windows servers: NextPVR opens it
      * read-only-shared while its writer has it open ("being used by another process", 2026-11-16).
      */
-    override suspend fun startLive(channelId: UUID): LivePlayback {
+    override suspend fun startLive(
+        channelId: UUID,
+        copyOnly: Boolean,
+    ): LivePlayback {
         val sid = session()
         val id = nextPvrId(channelId)
         Timeshift.stop()

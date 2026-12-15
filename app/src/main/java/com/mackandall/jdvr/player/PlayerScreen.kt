@@ -1376,6 +1376,10 @@ internal fun liveErrorText(e: PlaybackException): String =
             "The channel's stream came through damaged."
         }
 
+        PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED -> {
+            "The channel's stream came through in a form this TV can't read. Its source may still have been starting it: try again in a moment."
+        }
+
         else -> {
             "Playback stopped (${e.errorCodeName})."
         }
