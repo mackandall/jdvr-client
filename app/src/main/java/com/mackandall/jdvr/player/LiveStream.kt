@@ -33,6 +33,9 @@ private val RECONNECT_DELAYS_MS = longArrayOf(2000, 4000, 8000)
 private const val STALL_MS = 12_000L
 private const val GOOD_SPELL_MS = 90_000L
 
+// From handing the stream to the player: no first picture by then, a fresh start.
+private const val NO_PICTURE_MS = 30_000L
+
 // Channels whose direct stream couldn't be read here (this run of the app): they start on the
 // server's HLS copy alone.
 private val copyOnlyChannels = mutableSetOf<UUID>()
@@ -125,6 +128,9 @@ internal class LiveStream(
     // How far the buffer file has played (sampled every 2 s): the player can say 0 at its end.
     private var copyPlayedTo = 0L
 
+    // When this start's first picture is overdue (0: the stream isn't with the player yet).
+    private var pictureDueAt = 0L
+
     // What this start opened (each Try again or reconnect is a new start), to close when it ends.
     private var opened: LivePlayback? = null
 
@@ -208,6 +214,7 @@ internal class LiveStream(
             error = null
             busy = null
             tuning = true
+            pictureDueAt = 0L
             if (slot == 0) ui.showOsd(6000)
             try {
                 val tuners = Jdvr.backend.tuners(channelId)
@@ -240,6 +247,7 @@ internal class LiveStream(
                 player.playWhenReady = true // a new channel plays even if the last was paused
                 player.prepare()
                 directStartedAt = android.os.SystemClock.elapsedRealtime()
+                pictureDueAt = directStartedAt + NO_PICTURE_MS
                 onHls = p.hlsUrl == p.url
                 copyUrl = p.hlsUrl
                 hlsStartedAt = null
@@ -294,12 +302,32 @@ internal class LiveStream(
     /**
      * A stream that freezes without an error (no new picture while it should be playing): after
      * 12 s, a fresh start. Paused (live TV pause), tuning or showing an error doesn't count.
+     *
+     * A stream that never shows its first picture: after [NO_PICTURE_MS], a fresh start too. The
+     * player can take it, know its formats and still show nothing (an IPTV channel stuck on
+     * "Tuning" for minutes with no retry, dinki, jdvr-client#1, 2026-12-15). One with no video at
+     * all (a radio channel) just stops tuning once its sound plays.
      */
     suspend fun watchForStalls() {
         var lastPos = -1L
         var stillSince = 0L
         while (true) {
             delay(2000)
+            if (tuning && showing && pausedAt == null && pictureDueAt > 0) {
+                val tracks = player.currentTracks
+                if (!tracks.isEmpty && tracks.groups.none { it.type == C.TRACK_TYPE_VIDEO } && player.isPlaying) {
+                    tuning = false
+                } else if (android.os.SystemClock.elapsedRealtime() >= pictureDueAt) {
+                    pictureDueAt = 0L
+                    if (!reconnect("no picture ${NO_PICTURE_MS / 1000} s after starting")) {
+                        giveUp("The channel sent no picture, and reconnecting didn't help. Its source may still be starting it: try again in a moment.")
+                    }
+                    return
+                }
+            } else if (tuning && pausedAt != null && pictureDueAt > 0) {
+                // Paused before the first picture: the wait starts again from Play.
+                pictureDueAt = android.os.SystemClock.elapsedRealtime() + NO_PICTURE_MS
+            }
             val playing = player.playWhenReady && pausedAt == null && !tuning && showing
             val pos = player.currentPosition
             if (onHls && pos > 0) copyPlayedTo = pos
