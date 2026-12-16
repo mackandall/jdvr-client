@@ -440,6 +440,14 @@
     "imageUrl": "https://raw.githubusercontent.com/mackandall/jellyfin-plugin-jellydvr-live/main/icon.png",
     "versions": [
       {
+        "version": "1.2.0.2",
+        "changelog": "Channel relay keeps going through ad breaks that repeat a slate or whose playlist stops advancing (Discovery/Uplynk): repeats are played, and a stuck session is reopened up to 3 times without dropping the stream. Clearer stall messages in the log.",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/mackandall/jellyfin-plugin-jellydvr-live/releases/download/v1.2.0.2/jellyfin-plugin-jellydvr-live_1.2.0.2.zip",
+        "checksum": "90af7997a83409f63d25a6fbbf139253",
+        "timestamp": "2026-12-16T21:28:32.0000000Z"
+      },
+      {
         "version": "1.2.0.1",
         "changelog": "Fixes the plugin failing to load (NotSupported) on Jellyfin builds other than 12.3, such as 12.4: the channel relay no longer requires one exact version of Jellyfin's Live TV library.",
         "targetAbi": "12.0.0.0",
