@@ -440,6 +440,14 @@
     "imageUrl": "https://raw.githubusercontent.com/mackandall/jellyfin-plugin-jellydvr-live/main/icon.png",
     "versions": [
       {
+        "version": "1.2.0.0",
+        "changelog": "Channel relay for M3U tuners: HLS channels (Pluto, Plex, AMC and other FAST / TV Everywhere channels) reach Jellyfin as one steady MPEG-TS stream, so they no longer stall or lose the picture at ad breaks. Best quality level, fMP4 and separate-sound channels read without ffmpeg. Setting: playlist channels (default), also addresses without an extension (proxies such as Dispatcharr), or off.",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/mackandall/jellyfin-plugin-jellydvr-live/releases/download/v1.2.0.0/jellyfin-plugin-jellydvr-live_1.2.0.0.zip",
+        "checksum": "d70dfbe3f5ce8de75f96e0a4fc3d90ce",
+        "timestamp": "2026-12-16T00:32:42.0000000Z"
+      },
+      {
         "version": "1.1.0.0",
         "changelog": "Server Multiview: up to four live channels combined into one picture on the server's Intel GPU, for TVs that can't play several at once (used by JDVR 0.4.18's Multiview). Picture in picture fix: each play session is its own viewer, so two channels at once no longer overwrite each other, and a late report after Stop no longer restarts a buffer.",
         "targetAbi": "12.0.0.0",
