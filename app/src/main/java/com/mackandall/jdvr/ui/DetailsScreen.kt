@@ -79,11 +79,15 @@ private fun length(min: Long) = if (min >= 60) "${min / 60} h ${min % 60} min" e
  */
 @Composable
 fun DetailsPage(
-    itemId: UUID,
+    startId: UUID,
     refresh: Int,
     onPlay: (PlayRecording) -> Unit,
     actions: @Composable RowScope.(ItemDetails, (String) -> Unit) -> Unit = { _, _ -> },
 ) {
+    // Another episode picked under "More from Season": its page, here; Back returns to the one before.
+    val trail = remember(startId) { androidx.compose.runtime.mutableStateListOf<UUID>() }
+    var itemId by remember(startId) { mutableStateOf(startId) }
+    if (trail.isNotEmpty()) BackHandler { itemId = trail.removeAt(trail.lastIndex) }
     // What was fetched ahead (focus resting on it) shows at once; it's asked again to update.
     var d by remember(itemId) { mutableStateOf(Answers.peek(ItemAsk.details(itemId))) }
     var note by remember { mutableStateOf<String?>(null) }
@@ -109,7 +113,14 @@ fun DetailsPage(
             // Couldn't: ask once more, for what went wrong.
             ?: attemptResult { Jdvr.backend.details(itemId) }.onSuccess { d = it }.onFailure { if (d == null) error = it.message }
     }
-    LaunchedEffect(d != null) { if (d != null) play.tryFocus() }
+    LaunchedEffect(itemId, d != null) { if (d != null) play.tryFocus() }
+    // An episode: the rest of its season (the show, without seasons), as on Jellyfin's web page.
+    var seasonEps by remember(itemId) { mutableStateOf(emptyList<com.mackandall.jdvr.data.LibItem>()) }
+    LaunchedEffect(d?.item?.id, d?.item?.played, d?.item?.resumeMs) {
+        val it = d?.item ?: return@LaunchedEffect
+        val series = it.seriesId?.takeIf { _ -> it.type == "Episode" } ?: return@LaunchedEffect
+        seasonEps = Answers.get(ItemAsk.seriesEpisodes(series)).orEmpty().filter { e -> it.season == null || e.season == it.season }
+    }
 
     // A cast member's page, over this one; Back returns to their card.
     val people = rememberPersonReturn()
@@ -152,7 +163,7 @@ fun DetailsPage(
         // TV's default scrolling pulls the focused button to ~30% down the screen, which cut off the
         // top of the page. Here it scrolls only as far as needed (to reach the cast), and back to
         // the top whenever the title and buttons get focus.
-        val scroll = rememberScrollState()
+        val scroll = androidx.compose.runtime.key(itemId) { rememberScrollState() }
         @OptIn(ExperimentalFoundationApi::class)
         CompositionLocalProvider(LocalBringIntoViewSpec provides MinimalScroll) {
             BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -216,7 +227,27 @@ fun DetailsPage(
                             det.file?.let { Info("File", it) }
                             // Live folder or archive (JellyDVR Space); NextPVR has one place, so nothing to say.
                             det.location?.takeUnless { Jdvr.isNextPvr }?.let { Info("Stored", it, storage?.takeIf { s -> s.onRecordingDrive && s.sortMode == "active" }?.movesTo?.let { to -> "→ moves to $to" }) }
-                            commercials?.let { Info("Commercials", it.label) }
+                            commercials?.let { Info("Commercials", it.words) }
+                        }
+                    }
+
+                    if (seasonEps.size > 1) {
+                        Text(item.season?.let { "More from Season $it" } ?: "More episodes", color = Jc.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
+                        val rowState = androidx.compose.foundation.lazy.rememberLazyListState()
+                        LaunchedEffect(item.id, seasonEps.size) {
+                            seasonEps.indexOfFirst { it.id == item.id }.takeIf { it > 0 }?.let { rowState.scrollToItem((it - 1).coerceAtLeast(0)) }
+                        }
+                        LazyRow(state = rowState, horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 6.dp, horizontal = 4.dp)) {
+                            items(seasonEps, key = { it.id.toString() }) { e ->
+                                SeasonEpisodeCard(e, current = e.id == item.id) {
+                                    if (e.id == item.id) {
+                                        onPlay(PlayRecording(e.id))
+                                    } else {
+                                        trail.add(itemId)
+                                        itemId = e.id
+                                    }
+                                }
+                            }
                         }
                     }
 
@@ -237,6 +268,45 @@ fun DetailsPage(
                 }
             }
         }
+    }
+}
+
+/** An episode under "More from Season": its picture, progress and ✓, number and name; this page's own one outlined. */
+@Composable
+private fun SeasonEpisodeCard(
+    e: com.mackandall.jdvr.data.LibItem,
+    current: Boolean,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(8.dp)
+    Column(Modifier.width(220.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Surface(
+            onClick = onClick,
+            modifier = Modifier.width(220.dp).aspectRatio(16f / 9f),
+            shape = ClickableSurfaceDefaults.shape(shape),
+            colors = ClickableSurfaceDefaults.colors(containerColor = Jc.Panel2, focusedContainerColor = Jc.Panel2),
+            border =
+                ClickableSurfaceDefaults.border(
+                    border = if (current) Border(BorderStroke(2.dp, Jc.Focus), shape = shape) else Border.None,
+                    focusedBorder = Border(BorderStroke(3.dp, Jc.Focus), shape = shape),
+                ),
+            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
+        ) {
+            Box(Modifier.fillMaxSize()) {
+                AsyncImage(model = Jdvr.backend.imageUrl(e.id, 320), contentDescription = e.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                val total = (e.runtimeMin ?: 0L) * 60_000L
+                if (!e.played && e.resumeMs > 0 && total > 0) {
+                    Box(Modifier.align(Alignment.BottomStart).fillMaxWidth((e.resumeMs.toFloat() / total).coerceIn(0.02f, 1f)).height(4.dp).background(Jc.Focus))
+                }
+                if (e.played) {
+                    Box(Modifier.align(Alignment.TopEnd).padding(6.dp).size(20.dp).background(Jc.Green, CircleShape), contentAlignment = Alignment.Center) {
+                        Text("✓", color = androidx.compose.ui.graphics.Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+        Text(listOfNotNull(e.episode?.let { "$it." }, e.name).joinToString(" "), color = if (current) Jc.Focus else Jc.Text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        e.runtimeMin?.let { Text(length(it), color = Jc.Muted, fontSize = 12.sp) }
     }
 }
 
@@ -430,7 +500,7 @@ private fun EmbuaryDetails(
                         androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             det.video?.let { EmbuaryChip(it) }
                             det.audio.firstOrNull()?.let { EmbuaryChip(it) }
-                            commercials?.let { EmbuaryChip(it.label) }
+                            commercials?.let { EmbuaryChip(it.words) }
                             det.recordedAt?.let { EmbuaryChip("Recorded " + it.format(DateTimeFormatter.ofPattern("MM/dd"))) }
                             det.location?.let { EmbuaryChip(it) }
                             det.file?.let { EmbuaryChip(it) }

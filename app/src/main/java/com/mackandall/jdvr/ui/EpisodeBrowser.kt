@@ -587,7 +587,7 @@ private fun BadgeLine(e: EpisodeEntry) = FlowRow(horizontalArrangement = Arrange
 private fun Badges(e: EpisodeEntry) {
     movingFor(e.id.toString())?.let { MovingTag(it) }
     cuttingFor(e.id.toString())?.let { CuttingTag(it) }
-    e.commercials?.let { commercialColor(e.commercialState).let { (color, dark) -> Tag("✂ $it", color, dark) } }
+    e.commercials?.let { commercialColor(e.commercialState).let { (color, dark) -> Tag("✂ $it".trimEnd(), color, dark) } }
     if (e.recording) Tag("● Recording", Jc.Recording)
     if (e.archived) Tag("Archive", Jc.Panel2)
     if (e.library) Tag("Library", Jc.Panel2)

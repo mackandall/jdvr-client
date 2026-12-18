@@ -108,17 +108,24 @@ data class CommercialBadge(
     @SerialName("Total") val total: Int? = null,
     @SerialName("Failed") val failed: Boolean? = null,
 ) {
-    /** Short text for a badge: "4m ads", "scanning", "no ads", "scan failed", "8/10 scanned". */
+    /** Short text for a badge: "4m ads", "scanning", "no ads", "scan failed", "8/10 scanned"; none for "cut" (the ✂ alone). */
     val label: String
         get() =
             when (state) {
                 "found" -> "${minutes ?: 0}m ads"
                 "scanning" -> "scanning" + (minutes?.let { " · ${it}m" } ?: "")
                 "none" -> "no ads"
+                "cut" -> ""
                 "failed" -> "scan failed"
                 "summary" -> "${done ?: 0}/${total ?: 0} scanned" + if (failed == true) " !" else ""
                 else -> state
             }
+
+    /** The badge as shown: "✂ 4m ads", or just "✂" for a recording whose commercials were cut out. */
+    val text: String get() = "✂ $label".trimEnd()
+
+    /** In words, where there is room (details): "cut out" rather than nothing. */
+    val words: String get() = if (state == "cut") "cut out" else label
 }
 
 @Serializable

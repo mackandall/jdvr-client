@@ -245,7 +245,7 @@ fun SeasonActions(
                         val state = { e: EpisodeEntry -> b[e.id.plain()]?.state }
                         val found = eps.filter { state(it) == "found" }
                         val scanning = eps.count { state(it) == "scanning" }
-                        val toScan = eps.filter { state(it) != "found" && state(it) != "scanning" }
+                        val toScan = eps.filter { state(it) != "found" && state(it) != "scanning" && state(it) != "cut" }
                         if (scanning > 0) Text("${plural(scanning, "episode")} being scanned now", color = Jc.Muted, fontSize = 14.sp)
                         if (toScan.isNotEmpty()) {
                             Button("Scan for commercials (${plural(toScan.size, "episode")})", modifier = Modifier.fillMaxWidth()) {

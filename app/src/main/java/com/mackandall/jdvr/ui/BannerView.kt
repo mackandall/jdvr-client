@@ -500,7 +500,7 @@ internal fun BannerShows(
                             if (tall) {
                                 Row(Modifier.align(Alignment.TopEnd).padding(10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     if (c.recordingCount > 0) Pill("● Recording", Jc.Recording)
-                                    badges[c.id.plainId()]?.let { b -> commercialColor(b.state, b.failed == true).let { (color, dark) -> Pill("✂ ${b.label}", color, dark) } }
+                                    badges[c.id.plainId()]?.let { b -> commercialColor(b.state, b.failed == true).let { (color, dark) -> Pill(b.text, color, dark) } }
                                     if (c.partialCount > 0) Pill(if (c.count == 1) "Partial" else "${c.partialCount} partial", Jc.Amber, dark = true)
                                 }
                             }
@@ -1588,7 +1588,7 @@ private fun RecordingPanel(
 private fun ColumnScope.RecordingPills(e: EpisodeEntry) {
     if (e.commercials == null && !e.partial && !e.archived && !e.library) return
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        e.commercials?.let { label -> commercialColor(e.commercialState).let { (color, dark) -> Pill("✂ $label", color, dark) } }
+        e.commercials?.let { label -> commercialColor(e.commercialState).let { (color, dark) -> Pill("✂ $label".trimEnd(), color, dark) } }
         if (e.partial) Pill("Partial" + (e.partialMinutes?.let { " · $it min" } ?: ""), Jc.Amber, dark = true)
         if (e.archived) Pill("Archive", Jc.Panel2)
         if (e.library) Pill("Library", Jc.Panel2)

@@ -607,7 +607,7 @@ private fun RecordingCardView(
                     // The plain count only when it says something "N new" doesn't: some are watched.
                     if (c.count > 1 && c.unplayedCount != c.count) Badge("${c.count}", Jc.Panel)
                     if (c.unplayedCount > 0 && c.count > 1) Badge("${c.unplayedCount} new", Jc.FocusFill)
-                    commercials?.let { b -> commercialColor(b.state, b.failed == true).let { (color, dark) -> Badge("✂ ${b.label}", color, dark) } }
+                    commercials?.let { b -> commercialColor(b.state, b.failed == true).let { (color, dark) -> Badge(b.text, color, dark) } }
                     if (c.partialCount > 0) Badge(if (c.count == 1) "Partial${c.partialMinutes?.let { " · $it min" } ?: ""}" else "${c.partialCount} partial", Jc.Amber, dark = true)
                 }
             }
@@ -616,6 +616,9 @@ private fun RecordingCardView(
         c.subtitle?.let { Text(it, color = Jc.Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
     }
 }
+
+/** The web badge's blue for a recording whose commercials were cut out (#1d6fd8), the same in every theme. */
+val CutBlue = androidx.compose.ui.graphics.Color(0xFF1D6FD8)
 
 /**
  * A commercial badge's colour, as on the web client and Wholphin: green when ads were found, amber
@@ -631,6 +634,7 @@ fun commercialColor(
         "found" -> Jc.Green to false
         "scanning" -> Jc.Amber to true
         "failed" -> Jc.Recording to false
+        "cut" -> CutBlue to false
         "summary" -> (if (anyFailed) Jc.Amber to true else Jc.Green to false)
         else -> Jc.Panel2 to false
     }
