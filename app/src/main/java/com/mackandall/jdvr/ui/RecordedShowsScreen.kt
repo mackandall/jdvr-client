@@ -329,6 +329,65 @@ fun RecordedShowsScreen(
                 ?.let { all -> if (unwatchedOnly) all.filter { it.unplayedCount > 0 } else all }
                 // The Banner view by name: A–Z, with jumps by letter.
                 ?.let { l -> if (banner && Jdvr.prefs.bannerOrder == Prefs.AZ) l.sortedBy { bannerSortKey(it.name) } else l }
+        // Where the focused card sits, so the one after it can take focus once it's deleted or moved.
+        var focusedIndex by remember { mutableStateOf(0) }
+
+        // Focus to the card at [index] (scrolled into view first).
+        suspend fun focusCard(
+            cards: List<RecordingCard>,
+            index: Int,
+        ): Boolean {
+            val target = cards.getOrNull(index)?.id ?: return false
+            returnTo = target
+            if (banner) {
+                if (bannerState.layoutInfo.visibleItemsInfo.none { it.index == index }) bannerState.scrollToItem((index - 1).coerceAtLeast(0))
+            } else if (gridState.layoutInfo.visibleItemsInfo.none { it.index == index }) {
+                gridState.scrollToItem(index)
+            }
+            // The handle moves to the card at the next layout: ask until focus is really on it.
+            repeat(40) {
+                delay(50)
+                back.tryFocus()
+                if (focusedCard == target) {
+                    if (returnTo == target) returnTo = null
+                    return true
+                }
+            }
+            return false
+        }
+        LaunchedEffect(focusedCard, list) {
+            list?.indexOfFirst { it.id == focusedCard }?.takeIf { it >= 0 }?.let { focusedIndex = it }
+        }
+        // A card's quick actions closed, or the cards came back without the focused one (deleted
+        // or moved from its menu or page): focus goes to that card again, or to the one that took
+        // its place, not to the menu.
+        // The card a quick-actions menu was opened on, and where it sat: closing the menu hands focus
+        // to the first card before the list comes back without a deleted one, so it's kept a while.
+        var menuFrom by remember { mutableStateOf<Pair<String, Int>?>(null) }
+        LaunchedEffect(quick) {
+            val q = quick ?: return@LaunchedEffect
+            menuFrom = q.id to (list?.indexOfFirst { it.id == q.id } ?: -1)
+        }
+        LaunchedEffect(menuFrom, quick == null) {
+            if (menuFrom != null && quick == null) {
+                delay(8000)
+                menuFrom = null
+            }
+        }
+        LaunchedEffect(list, quick == null) {
+            if (quick != null || byDate || list.isNullOrEmpty()) return@LaunchedEffect
+            menuFrom?.let { (id, at) ->
+                if (at >= 0 && list.none { it.id == id }) {
+                    menuFrom = null
+                    focusCard(list, at.coerceAtMost(list.lastIndex))
+                }
+                return@LaunchedEffect
+            }
+            val f = focusedCard ?: return@LaunchedEffect
+            val gone = list.none { it.id == f }
+            if (!gone && returnTo != f) return@LaunchedEffect
+            focusCard(list, if (gone) focusedIndex.coerceAtMost(list.lastIndex) else list.indexOfFirst { it.id == f })
+        }
         when {
             // Not waiting for the cards: the list by date asks the server for its own (a plain
             // server's answer sends it back to the cards).
@@ -380,6 +439,7 @@ fun RecordedShowsScreen(
                                 delay(50)
                             }
                         }
+                        if (index < 0 && focusCard(list, focusedIndex.coerceAtMost(list.lastIndex))) return@LaunchedEffect
                         returnTo = null
                         focusedFirst = false
                     }
@@ -426,7 +486,8 @@ fun RecordedShowsScreen(
                                 delay(50)
                             }
                         }
-                        // The card is gone (deleted or moved): the first card instead.
+                        // The card is gone (deleted or moved): the one that took its place.
+                        if (index < 0 && focusCard(list, focusedIndex.coerceAtMost(list.lastIndex))) return@LaunchedEffect
                         returnTo = null
                         focusedFirst = false
                     }

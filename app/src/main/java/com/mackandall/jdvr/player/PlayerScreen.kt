@@ -122,8 +122,13 @@ internal fun PlayerScreen(
     var tick by remember { mutableIntStateOf(0) }
     val exit by androidx.compose.runtime.rememberUpdatedState(onExit)
     // Another channel for the big picture.
-    val change: (UUID) -> Unit = { id ->
+    val changeNow: (UUID) -> Unit = { id ->
+        ui.askChange = null
         if (bigExtra != null) info.channel(id)?.let { LivePictures.changeExtra(context, it) } else onChannelChange(id)
+    }
+    // Well behind live (paused or rewound), it asks first: changing leaves that place behind.
+    val change: (UUID) -> Unit = { id ->
+        if (Jdvr.prefs.askBehindLive && big.behindLiveMs() > BEHIND_ASK_MS) ui.askChange = id else changeNow(id)
     }
     // Picture in picture: the channel list to pick its channel from, and its own menu.
     var pickPicture by remember { mutableStateOf(false) }
@@ -180,6 +185,8 @@ internal fun PlayerScreen(
     LaunchedEffect(ui.infoOpen) { if (!ui.infoOpen) focus.tryFocus() }
     LaunchedEffect(ui.miniOpen) { if (!ui.miniOpen) focus.tryFocus() }
     if (ui.favouritesOpen) androidx.activity.compose.BackHandler { ui.favouritesOpen = false }
+    if (ui.askChange != null) androidx.activity.compose.BackHandler { ui.askChange = null }
+    LaunchedEffect(ui.askChange) { if (ui.askChange == null) focus.tryFocus() }
     LaunchedEffect(ui.favouritesOpen) { if (!ui.favouritesOpen) focus.tryFocus() }
     // An error's buttons get the remote (nothing else gave it to them, so Back couldn't be reached),
     // again after a panel over them closes; the picture has it back once the error has gone.
@@ -535,6 +542,15 @@ internal fun PlayerScreen(
                 },
                 onClose = { ui.favouritesOpen = false },
                 modifier = Modifier.align(Alignment.TopCenter),
+            )
+        }
+        ui.askChange?.let { id ->
+            BehindLiveAsk(
+                behindMs = big.behindLiveMs(),
+                to = info.channel(id),
+                onChange = { changeNow(id) },
+                onStay = { ui.askChange = null },
+                modifier = Modifier.align(Alignment.Center),
             )
         }
         stream.busy?.let { status ->
@@ -1291,6 +1307,39 @@ private fun LiveTimeline(
 }
 
 /** Every tuner input is busy: what each is doing, and Watch for the ones that share an input. */
+/** Behind live by more than this, a channel change asks first. */
+private const val BEHIND_ASK_MS = 60_000L
+
+/** "You're 12 min behind live. Change channel?" */
+@Composable
+private fun BehindLiveAsk(
+    behindMs: Long,
+    to: Channel?,
+    onChange: () -> Unit,
+    onStay: () -> Unit,
+    modifier: Modifier,
+) {
+    val first = remember { FocusRequester() }
+    LaunchedEffect(Unit) { first.tryFocus() }
+    val mins = (behindMs / 60_000).coerceAtLeast(1)
+    val behind = if (mins >= 60) "${mins / 60} h ${mins % 60} min" else "$mins min"
+    Column(
+        modifier.width(560.dp).background(Jc.Sheet, RoundedCornerShape(16.dp)).padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text("You're $behind behind live", color = Jc.Text, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
+        Text(
+            "Change to ${to?.let { "${it.number} ${it.name}".trim() } ?: "the other channel"}? You leave this place behind and can't come back to it from live TV. (Settings › Live TV can stop this question.)",
+            color = Jc.Muted,
+            fontSize = 16.sp,
+        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End)) {
+            Button("Stay", primary = true, modifier = Modifier.focusRequester(first), onClick = onStay)
+            Button("Change channel", onClick = onChange)
+        }
+    }
+}
+
 @Composable
 private fun TunersBusy(
     status: TunerStatus,

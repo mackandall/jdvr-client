@@ -97,6 +97,24 @@ class Prefs(
         p.edit().putBoolean("okTwiceLast", v).apply()
     }
 
+    /** The screen JDVR opens on: a Screen key (home, guide, livetv, recorded). */
+    var startScreen by mutableStateOf(p.getString("startScreen", "home")?.takeIf { it in START_SCREENS } ?: "home")
+        private set
+
+    fun changeStartScreen(v: String) {
+        startScreen = v
+        p.edit().putString("startScreen", v).apply()
+    }
+
+    /** Live TV: changing channel while behind live asks first (what you were watching is left behind). */
+    var askBehindLive by mutableStateOf(p.getBoolean("askBehindLive", true))
+        private set
+
+    fun changeAskBehindLive(v: Boolean) {
+        askBehindLive = v
+        p.edit().putBoolean("askBehindLive", v).apply()
+    }
+
     /** OK on live TV pauses at once; holding it opens the controls. Off: OK opens the controls, as before. */
     var okPauses by mutableStateOf(p.getBoolean("okPauses", false))
         private set
@@ -1137,6 +1155,7 @@ class Prefs(
         const val UP_CHANNEL = "channel"
         const val UP_FAVOURITES = "favourites"
         const val UP_NOTHING = "nothing"
+        val START_SCREENS = setOf("home", "guide", "livetv", "recorded")
         const val AWAKE_ALWAYS = -1
         const val FAVOURITES_GROUP = "Favourites"
         const val RECENT = "recent"

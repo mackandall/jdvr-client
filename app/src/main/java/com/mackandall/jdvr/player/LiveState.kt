@@ -57,7 +57,10 @@ internal class LiveOverlays(
     // Picture in picture's channel list, menu or a question of its has the remote.
     var pictureOpen by mutableStateOf(false)
 
-    val anyPanel get() = actionsOpen || miniOpen || infoOpen || pictureOpen || favouritesOpen
+    // Behind live, a channel change waits on "Change channel?" (Settings › Live TV): the channel asked for.
+    var askChange by mutableStateOf<java.util.UUID?>(null)
+
+    val anyPanel get() = actionsOpen || miniOpen || infoOpen || pictureOpen || favouritesOpen || askChange != null
 
     // The info bars are up for pause, rewind or a skip (the slim strip's, Settings › Live TV), and what it did.
     var osdTransport by mutableStateOf(false)

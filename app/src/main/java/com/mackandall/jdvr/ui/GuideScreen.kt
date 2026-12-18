@@ -717,8 +717,8 @@ internal fun GuideScreen(
                     lastKey = e.key
                     lastKeyAt = System.currentTimeMillis()
                 }
-                // ⏩ shows more hours, ⏪ fewer (not while a programme's actions are open).
-                if (e.type == KeyEventType.KeyDown && selected == null) {
+                // ⏩ shows more hours, ⏪ fewer (not while a programme's actions are open; in a channel's schedule they page).
+                if (e.type == KeyEventType.KeyDown && selected == null && scheduleFor == null) {
                     when (e.key) {
                         Key.MediaFastForward -> return@onPreviewKeyEvent true.also { zoom(1) }
                         Key.MediaRewind -> return@onPreviewKeyEvent true.also { zoom(-1) }

@@ -31,6 +31,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.nativeKeyCode
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -162,7 +167,38 @@ internal fun ChannelSchedule(
         if (listState.layoutInfo.visibleItemsInfo.none { it.index == index }) listState.scrollToItem((index - 1).coerceAtLeast(0))
     }
 
-    Column(modifier.padding(start = 20.dp, top = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    // CH+ CH−, ⏪ ⏩ and Page Up/Down move a screenful of programmes (▲ ▼ one at a time).
+    val registry = LocalCellFocus.current
+    var focusedId by remember(channel.id) { mutableStateOf<UUID?>(null) }
+
+    fun page(down: Boolean): Boolean {
+        val ps = programs ?: return false
+        val at = ps.indexOfFirst { it.id == focusedId }.takeIf { it >= 0 } ?: return false
+        val onScreen =
+            listState.layoutInfo.visibleItemsInfo
+                .count { lines.getOrNull(it.index) is ScheduleLine.Show }
+                .coerceAtLeast(2) - 1
+        val to = ps[(if (down) at + onScreen else at - onScreen).coerceIn(0, ps.lastIndex)]
+        if (to.id == focusedId) return true
+        scope.launch {
+            val index = lines.indexOfFirst { it is ScheduleLine.Show && it.program.id == to.id }
+            listState.scrollToItem((index - 1).coerceAtLeast(0))
+            registry[to.id]?.focusSoon()
+        }
+        return true
+    }
+
+    Column(
+        modifier.padding(start = 20.dp, top = 20.dp).onPreviewKeyEvent { e ->
+            if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+            when (e.key.nativeKeyCode) {
+                android.view.KeyEvent.KEYCODE_CHANNEL_DOWN, android.view.KeyEvent.KEYCODE_PAGE_DOWN, android.view.KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> page(down = true)
+                android.view.KeyEvent.KEYCODE_CHANNEL_UP, android.view.KeyEvent.KEYCODE_PAGE_UP, android.view.KeyEvent.KEYCODE_MEDIA_REWIND -> page(down = false)
+                else -> false
+            }
+        },
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Box(Modifier.width(120.dp).height(64.dp).background(Jc.Panel2, RoundedCornerShape(10.dp)).padding(8.dp), contentAlignment = Alignment.Center) {
                 if (channel.logoUrl != null) {
@@ -173,7 +209,7 @@ internal fun ChannelSchedule(
             }
             Column(Modifier.weight(1f, fill = false)) {
                 Text("${channel.number} ${channel.name}", color = Jc.Title, fontSize = 28.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(favNote ?: if (Jdvr.isNextPvr) "Coming up on this channel · OK: watch, record · Back: the guide" else "Coming up on this channel · OK: watch, record, favourites · Back: the guide", color = if (favNote != null) Jc.Text else Jc.Muted, fontSize = 15.sp)
+                Text(favNote ?: if (Jdvr.isNextPvr) "Coming up on this channel · OK: watch, record · ⏪ ⏩ a page · Back: the guide" else "Coming up on this channel · OK: watch, record, favourites · ⏪ ⏩ a page · Back: the guide", color = if (favNote != null) Jc.Text else Jc.Muted, fontSize = 15.sp)
             }
             // Watch: also the way in when there's nothing listed to focus.
             val noLines = programs != null && lines.isEmpty() || error != null
@@ -224,7 +260,10 @@ internal fun ChannelSchedule(
                             p = line.program,
                             symbols = symbols,
                             entry = if (line.program.id == target?.id) entry else null,
-                            onFocused = { onFocused(line.program) },
+                            onFocused = {
+                                focusedId = line.program.id
+                                onFocused(line.program)
+                            },
                             onClick = { onSelect(line.program) },
                         )
                 }

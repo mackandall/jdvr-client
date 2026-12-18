@@ -217,7 +217,10 @@ fun AppRoot(
         com.mackandall.jdvr.ui
             .MoveWatcherEffect()
     }
-    var place by remember { mutableStateOf(Place(Screen.Home)) }
+    // The screen chosen in Settings › Menu › Open on (Home if the menu hides that one).
+    var place by remember {
+        mutableStateOf(Place(Screen.entries.firstOrNull { it.key == Jdvr.prefs.startScreen && it.key !in Jdvr.prefs.hiddenMenu } ?: Screen.Home))
+    }
     val screen = place.screen
     val libraryId = place.libraryId
     // Places reached from inside another (Home's Guide, Scheduled, a show): Back returns there.
@@ -346,7 +349,8 @@ fun AppRoot(
         if (railOpen || playingChannel != null || playingRecording != null || multiviewUp) return@LaunchedEffect
         val fromPlayer = leftPlayer
         leftPlayer = false
-        repeat(150) { attempt ->
+        // Up to a minute: the guide, opened first (Settings › Menu › Open on), can take that long on a cold start.
+        repeat(600) { attempt ->
             if (screenHasFocus && !(fromPlayer && attempt == 0)) return@LaunchedEffect
             focusScreen()
             delay(100)

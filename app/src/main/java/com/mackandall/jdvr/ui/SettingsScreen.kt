@@ -671,6 +671,12 @@ fun SettingsScreen(
                 modifier = first("menu").focusRequester(menuButton),
             ) { menuPage = true }
             Options(
+                label = "Open on",
+                help = "The screen JDVR shows when it starts. Home if the one picked is hidden from the menu.",
+                options = listOf(Opt("home", "Home"), Opt("guide", "Guide"), Opt("livetv", "Live TV"), Opt("recorded", "Recorded Shows")),
+                selected = prefs.startScreen,
+            ) { prefs.changeStartScreen(it) }
+            Options(
                 label = "Navigation sounds",
                 help = "Android TV's own ticks as you move and press OK, as on the TV's home screen. They follow the TV's System sounds (Settings › Device preferences › Sound on the TV); never over a picture.",
                 options = listOf(Opt(true, "Follow the TV"), Opt(false, "Off")),
@@ -742,6 +748,12 @@ private fun LiveTvSettings(firstModifier: Modifier) {
         selected = prefs.liveUp,
         modifier = firstModifier,
     ) { prefs.changeLiveUp(it) }
+    Options(
+        label = "Changing channel behind live",
+        help = "When you've paused or rewound more than a minute, changing channel first asks whether to leave that place behind. Change at once: no question.",
+        options = listOf(Opt(true, "Ask first"), Opt(false, "Change at once")),
+        selected = prefs.askBehindLive,
+    ) { prefs.changeAskBehindLive(it) }
     Options(
         label = "OK while watching",
         help = "What OK does over live TV. Pauses: one press pauses, another resumes, and holding OK opens the controls (with Full or Slim with buttons they open when you pause). With a second picture open and Hold OK swapping them, OK opens the controls.",
