@@ -1323,8 +1323,33 @@ private fun BehindLiveAsk(
     LaunchedEffect(Unit) { first.tryFocus() }
     val mins = (behindMs / 60_000).coerceAtLeast(1)
     val behind = if (mins >= 60) "${mins / 60} h ${mins % 60} min" else "$mins min"
+    // The OK that asked (the mini guide acts on its press) is let go here: that release would
+    // click Stay and the question would only flash. OK counts once it was pressed in here
+    // (until then its repeats and release are swallowed).
+    var okPressedHere by remember { mutableStateOf(false) }
     Column(
-        modifier.width(560.dp).background(Jc.Sheet, RoundedCornerShape(16.dp)).padding(24.dp),
+        modifier
+            .width(560.dp)
+            .onPreviewKeyEvent { e ->
+                when (e.key.nativeKeyCode) {
+                    AndroidKeyEvent.KEYCODE_DPAD_CENTER, AndroidKeyEvent.KEYCODE_ENTER, AndroidKeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                        // A held OK repeats: the asking OK's repeats aren't a press made here.
+                        if (e.type == KeyEventType.KeyDown) {
+                            if (e.nativeKeyEvent.repeatCount == 0) okPressedHere = true
+                            !okPressedHere
+                        } else {
+                            !okPressedHere
+                        }
+                    }
+                    // Back answers Stay in one press (Compose's own Back would only take focus off Stay).
+                    AndroidKeyEvent.KEYCODE_BACK -> {
+                        if (e.type == KeyEventType.KeyUp) onStay()
+                        true
+                    }
+                    else -> false
+                }
+            }.background(Jc.Sheet, RoundedCornerShape(16.dp))
+            .padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text("You're $behind behind live", color = Jc.Text, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
