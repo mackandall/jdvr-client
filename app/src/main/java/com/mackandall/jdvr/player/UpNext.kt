@@ -32,6 +32,7 @@ import com.mackandall.jdvr.data.LibItem
 import com.mackandall.jdvr.data.Segment
 import com.mackandall.jdvr.data.Upcoming
 import com.mackandall.jdvr.ui.Jc
+import com.mackandall.jdvr.ui.overlay
 import com.mackandall.jdvr.ui.time
 import java.time.Instant
 import java.time.LocalDate
@@ -187,7 +188,7 @@ internal fun UpNextCardView(
     modifier: Modifier = Modifier,
 ) {
     if (card is UpNextCard.StillWatching) {
-        Box(modifier.fillMaxSize().background(Jc.Ink.copy(alpha = 0.82f)), contentAlignment = Alignment.Center) {
+        Box(modifier.fillMaxSize().background(Jc.Ink.overlay(0.82f)), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Text("Still watching${card.seriesName?.let { " $it" } ?: ""}?", color = Jc.Text, fontSize = 34.sp, fontWeight = FontWeight.SemiBold)
                 Text("${card.episodes} episodes played without a key press", color = Jc.Muted, fontSize = 17.sp)
@@ -203,7 +204,7 @@ internal fun UpNextCardView(
         modifier
             .padding(end = 40.dp, bottom = 44.dp)
             .width(460.dp)
-            .background(Jc.Sheet.copy(alpha = 0.95f), RoundedCornerShape(14.dp))
+            .background(Jc.Sheet.overlay(0.95f), RoundedCornerShape(14.dp))
             .border(1.dp, Jc.Line, RoundedCornerShape(14.dp))
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),

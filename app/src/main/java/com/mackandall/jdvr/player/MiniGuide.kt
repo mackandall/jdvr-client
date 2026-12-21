@@ -50,6 +50,7 @@ import com.mackandall.jdvr.data.Program
 import com.mackandall.jdvr.data.attempt
 import com.mackandall.jdvr.data.plain
 import com.mackandall.jdvr.ui.Jc
+import com.mackandall.jdvr.ui.overlay
 import com.mackandall.jdvr.ui.Marks
 import com.mackandall.jdvr.ui.ProgramActionsHost
 import com.mackandall.jdvr.ui.seeThrough
@@ -178,7 +179,7 @@ fun MiniGuide(
             Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .background(Jc.Ink.copy(alpha = 0.86f))
+                .background(Jc.Ink.overlay(0.86f))
                 .focusRequester(focus)
                 .focusable()
                 // Back in one press (the recent row, then the band): Compose's own Back on the focused

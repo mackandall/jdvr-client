@@ -71,7 +71,23 @@ fun MenuColumns(
     right: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
     // Each column only as wide as its longest button (not halves of the space there is).
     fit: Boolean = false,
+    // One column, [left]'s buttons over [right]'s (the programme panel with its picture beside).
+    single: Boolean = false,
 ) {
+    if (single) {
+        androidx.compose.runtime.CompositionLocalProvider(LocalWideButtons provides true) {
+            androidx.compose.foundation.layout.Column(
+                Modifier.width(androidx.compose.foundation.layout.IntrinsicSize.Max),
+                verticalArrangement =
+                    androidx.compose.foundation.layout.Arrangement
+                        .spacedBy(10.dp),
+            ) {
+                left()
+                right()
+            }
+        }
+        return
+    }
     val column = if (fit) Modifier.width(androidx.compose.foundation.layout.IntrinsicSize.Max) else null
     androidx.compose.foundation.layout.Row(
         if (fit) Modifier else Modifier.fillMaxWidth(),

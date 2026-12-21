@@ -44,6 +44,7 @@ import com.mackandall.jdvr.data.TunerStatus
 import com.mackandall.jdvr.data.attempt
 import com.mackandall.jdvr.ui.Button
 import com.mackandall.jdvr.ui.Jc
+import com.mackandall.jdvr.ui.overlay
 import com.mackandall.jdvr.ui.time
 import com.mackandall.jdvr.ui.tryFocus
 import kotlinx.coroutines.delay
@@ -110,7 +111,7 @@ internal fun PicturePicker(
             Modifier
                 .width(440.dp)
                 .fillMaxHeight()
-                .background(Jc.Panel.copy(alpha = 0.97f))
+                .background(Jc.Panel.overlay(0.97f))
                 .padding(horizontal = 20.dp, vertical = 22.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {

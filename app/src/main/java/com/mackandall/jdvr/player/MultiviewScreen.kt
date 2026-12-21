@@ -47,6 +47,7 @@ import androidx.tv.material3.Text
 import com.mackandall.jdvr.data.Jdvr
 import com.mackandall.jdvr.ui.Button
 import com.mackandall.jdvr.ui.Jc
+import com.mackandall.jdvr.ui.overlay
 import com.mackandall.jdvr.ui.ignoreOpeningOk
 import com.mackandall.jdvr.ui.tryFocus
 import kotlinx.coroutines.delay
@@ -230,7 +231,7 @@ internal fun MultiviewScreen(
                 modifier =
                     Modifier
                         .align(Alignment.Center)
-                        .background(Jc.Ink.copy(alpha = 0.85f), RoundedCornerShape(10.dp))
+                        .background(Jc.Ink.overlay(0.85f), RoundedCornerShape(10.dp))
                         .padding(horizontal = 18.dp, vertical = 12.dp),
             )
         }
@@ -243,7 +244,7 @@ internal fun MultiviewScreen(
                     Modifier
                         .align(Alignment.TopCenter)
                         .padding(24.dp)
-                        .background(Jc.Ink.copy(alpha = 0.85f), RoundedCornerShape(10.dp))
+                        .background(Jc.Ink.overlay(0.85f), RoundedCornerShape(10.dp))
                         .padding(horizontal = 16.dp, vertical = 10.dp),
             )
         }

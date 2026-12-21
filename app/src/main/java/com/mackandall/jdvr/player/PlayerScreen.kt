@@ -61,6 +61,7 @@ import com.mackandall.jdvr.data.TunerStatus
 import com.mackandall.jdvr.data.attempt
 import com.mackandall.jdvr.ui.Button
 import com.mackandall.jdvr.ui.Jc
+import com.mackandall.jdvr.ui.overlay
 import com.mackandall.jdvr.ui.MarkChips
 import com.mackandall.jdvr.ui.Marks
 import com.mackandall.jdvr.ui.ProgramActionsHost
@@ -773,7 +774,7 @@ private fun androidx.compose.foundation.layout.BoxScope.LiveMessages(
                 Modifier
                     .align(Alignment.TopStart)
                     .padding(28.dp)
-                    .background(Jc.Ink.copy(alpha = 0.8f), RoundedCornerShape(10.dp))
+                    .background(Jc.Ink.overlay(0.8f), RoundedCornerShape(10.dp))
                     .padding(horizontal = 16.dp, vertical = 10.dp),
         )
     }
@@ -786,7 +787,7 @@ private fun androidx.compose.foundation.layout.BoxScope.LiveMessages(
                 Modifier
                     .align(Alignment.TopCenter)
                     .padding(28.dp)
-                    .background(Jc.Ink.copy(alpha = 0.8f), RoundedCornerShape(10.dp))
+                    .background(Jc.Ink.overlay(0.8f), RoundedCornerShape(10.dp))
                     .padding(14.dp),
         )
     }
@@ -800,13 +801,13 @@ private fun androidx.compose.foundation.layout.BoxScope.LiveMessages(
                 Modifier
                     .align(Alignment.TopEnd)
                     .padding(32.dp)
-                    .background(Jc.Ink.copy(alpha = 0.8f), RoundedCornerShape(12.dp))
+                    .background(Jc.Ink.overlay(0.8f), RoundedCornerShape(12.dp))
                     .padding(horizontal = 22.dp, vertical = 8.dp),
         )
     }
     stream.error?.let {
         Column(
-            Modifier.align(Alignment.Center).background(Jc.Sheet, RoundedCornerShape(14.dp)).padding(24.dp),
+            Modifier.align(Alignment.Center).background(Jc.Sheet.overlay(), RoundedCornerShape(14.dp)).padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(it, color = Jc.Amber, fontSize = 18.sp)
@@ -857,7 +858,7 @@ private fun TuningFiller(channel: Channel?) {
             Modifier
                 .align(Alignment.CenterEnd)
                 .padding(28.dp)
-                .background(Jc.Ink.copy(alpha = 0.8f), RoundedCornerShape(50))
+                .background(Jc.Ink.overlay(0.8f), RoundedCornerShape(50))
                 .padding(horizontal = 14.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -907,7 +908,7 @@ private fun TopInfoBox(
     val now = channel.now
     val marks = Marks.parse(now?.rawEpisodeTitle, symbols)
     Row(
-        modifier.padding(top = 18.dp).fillMaxWidth(0.76f).background(Jc.Ink.copy(alpha = 0.92f), RoundedCornerShape(14.dp)),
+        modifier.padding(top = 18.dp).fillMaxWidth(0.76f).background(Jc.Ink.overlay(0.92f), RoundedCornerShape(14.dp)),
     ) {
         Column(
             Modifier.width(96.dp).background(Jc.Panel2.seeThrough(0.9f), RoundedCornerShape(topStart = 14.dp, bottomStart = 14.dp)).padding(vertical = 12.dp),
@@ -977,7 +978,7 @@ private fun SlimBar(
 ) {
     val sub = listOfNotNull(now?.seasonEpisode, Marks.parse(now?.rawEpisodeTitle, symbols).title).joinToString(" · ")
     Column(
-        modifier.fillMaxWidth().background(Jc.Ink.copy(alpha = 0.9f)).padding(horizontal = 36.dp, vertical = 10.dp),
+        modifier.fillMaxWidth().background(Jc.Ink.overlay(0.9f)).padding(horizontal = 36.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1048,7 +1049,7 @@ private fun InfoBar(
     val now = program
     val marks = Marks.parse(now?.rawEpisodeTitle, symbols)
     Column(
-        modifier.fillMaxWidth().background(Jc.Ink.copy(alpha = 0.94f)).padding(horizontal = 36.dp, vertical = 22.dp),
+        modifier.fillMaxWidth().background(Jc.Ink.overlay(0.94f)).padding(horizontal = 36.dp, vertical = 22.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         TitleWithFormats(formats, Modifier.fillMaxWidth()) {
@@ -1348,7 +1349,7 @@ private fun BehindLiveAsk(
                     }
                     else -> false
                 }
-            }.background(Jc.Sheet, RoundedCornerShape(16.dp))
+            }.background(Jc.Sheet.overlay(), RoundedCornerShape(16.dp))
             .padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -1376,7 +1377,7 @@ private fun TunersBusy(
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { first.tryFocus() }
     Column(
-        modifier.width(640.dp).background(Jc.Sheet, RoundedCornerShape(16.dp)).padding(24.dp),
+        modifier.width(640.dp).background(Jc.Sheet.overlay(), RoundedCornerShape(16.dp)).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text("All tuners are busy", color = Jc.Text, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)

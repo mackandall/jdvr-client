@@ -52,6 +52,7 @@ import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import com.mackandall.jdvr.ui.Jc
+import com.mackandall.jdvr.ui.overlay
 import com.mackandall.jdvr.ui.MinimalScroll
 import com.mackandall.jdvr.ui.ignoreOpeningOk
 import java.time.LocalDateTime
@@ -115,7 +116,7 @@ fun TransportBar(
                         val placeable = measurable.measure(constraints.copy(minWidth = 0))
                         layout(placeable.width, 0) { placeable.place(0, -placeable.height - 10.dp.roundToPx()) }
                     }.onSizeChanged { captionWidth = it.width }
-                    .background(Jc.Ink.copy(alpha = 0.92f), RoundedCornerShape(8.dp))
+                    .background(Jc.Ink.overlay(0.92f), RoundedCornerShape(8.dp))
                     .border(1.dp, Jc.Focus, RoundedCornerShape(8.dp))
                     .padding(horizontal = 10.dp, vertical = 4.dp),
             ) {

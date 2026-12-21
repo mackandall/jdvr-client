@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.key
@@ -234,320 +235,396 @@ internal fun ProgramPanel(
         }
     }
 
+    val layout = if (rich) com.mackandall.jdvr.data.Prefs.CLASSIC else Jdvr.prefs.panelLayout
+
+    @Composable
+    fun titles() {
+        Text(p.name, color = Jc.Title, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
+        val episode = listOfNotNull(p.seasonEpisode, marks.title).joinToString(" · ")
+        if (episode.isNotEmpty()) Text(episode, color = Jc.Text, fontSize = 16.sp)
+        // Rich (the channel schedule, a narrower column beside the picture): "Today" or
+        // "Tomorrow" for the date, and the length in place of the channel it's on.
+        val day =
+            if (!rich) {
+                p.start.day()
+            } else {
+                when (java.time.temporal.ChronoUnit.DAYS.between(java.time.LocalDate.now(), p.start.toLocalDate())) {
+                    0L -> "Today"
+                    1L -> "Tomorrow"
+                    else -> p.start.day()
+                }
+            }
+        Text(
+            (if (rich) "$day ${p.start.time()} – ${p.end.time()}" else "$day · ${p.start.time()} – ${p.end.time()}") +
+                if (rich) " · ${java.time.Duration.between(p.start, p.end).toMinutes()} min" else (channel?.let { " · ${it.number} ${it.name}" } ?: ""),
+            color = Jc.Muted,
+            fontSize = 15.sp,
+        )
+        programFacts(p)?.let { Text(it, color = Jc.Text, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+    }
+
+    @Composable
+    fun chips() {
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (rich) {
+                if (p.isRecording && !isBuffer) Chip(if (p.seriesTimerId != null) "● series recording" else "● recording", Jc.Recording)
+                if (p.isNew && Jdvr.prefs.guideNewBadge) Chip("new", Jc.Green)
+                if (p.isRepeat) Chip("repeat", Jc.Muted)
+                if (p.isMovie) Chip("movie", Jc.Muted)
+            }
+            MarkChips(marks)
+            if (isBuffer) Chip("Live TV buffer", Jc.Muted)
+            if (eh?.markedWatched == true) Chip("marked watched", Jc.Green)
+            if (rich) rememberStoredIn(p.id, p.isMovie)?.let { Chip("stored in $it", Jc.Focus) }
+            OverrunChips(p.id.toString().plainId())
+        }
+    }
+
+    // Sports overruns, the description and a schedule clash: under the titles, or under the
+    // picture beside the buttons.
+    @Composable
+    fun notices() {
+        // Sports overruns: why this recording has extra time, and until when.
+        OverrunMarks.latest?.recording(p.id.toString().plainId())?.let { r ->
+            val lines =
+                listOfNotNull(
+                    when (r.role) {
+                        "followup" -> "Follow-up recording: the rest of ${r.gameTitle}, joined onto the game's recording afterwards."
+                        "game" -> "Game recording: extra time for overtime."
+                        else -> "Pushed back by the game: ${r.gameTitle}."
+                    },
+                    r.gameStatus.takeIf { it.isNotEmpty() }?.let { "Game: $it" + (if (r.score.isNotEmpty()) " · ${r.score}" else "") },
+                    when {
+                        r.kept -> "Kept to its normal end by hand."
+                        r.decided && r.total > 0 -> "Records until about ${r.newEnd?.time() ?: "?"} (+${r.total} min)."
+                        r.estimateMinutes > 0 -> "So far about +${r.estimateMinutes} min; decided 3 minutes before it starts."
+                        else -> null
+                    },
+                    if (r.recording) "Already recording: its end can't change now." else null,
+                )
+            Text(
+                lines.joinToString("\n"),
+                color = Jc.Amber,
+                fontSize = 14.sp,
+                modifier = Modifier.background(Jc.Amber.copy(alpha = 0.12f), RoundedCornerShape(8.dp)).padding(10.dp),
+            )
+        }
+        p.overview?.let { ScrollingOverview(it, lines = 6, below = first) }
+        schedule?.outcome?.let {
+            Text(
+                it.detail,
+                color = Jc.Amber,
+                fontSize = 14.sp,
+                modifier = Modifier.background(Jc.Amber.copy(alpha = 0.12f), RoundedCornerShape(8.dp)).padding(10.dp),
+            )
+        }
+    }
+
+    // What this TV may not do (JellyDVR Space's device rights) is named, not offered; the line
+    // keeps the panel's first focus.
+    val rights = deviceRights()
+    // Watching and recording first (the left column), the rest after.
+    val leftButtons: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
+        if (p.isOn()) {
+            if (rights.liveTv) {
+                if (onWatchHere != null) {
+                    Button("Watch here", modifier = Modifier.fillMaxWidth().focusRequester(first), onClick = onWatchHere)
+                    Button("Watch full screen", modifier = Modifier.fillMaxWidth(), onClick = onWatch)
+                } else {
+                    Button("Watch live", modifier = Modifier.fillMaxWidth().focusRequester(first), onClick = onWatch)
+                }
+            } else {
+                Button("Live TV is off for this TV", modifier = Modifier.fillMaxWidth().focusRequester(first)) {}
+            }
+        }
+        recordingItem?.let { id -> Button("Watch from start", modifier = Modifier.fillMaxWidth(), leading = { Text("⏮", color = Jc.Text) }) { onWatchFromStart(id) } }
+        // A copy Episode History knows about (recorded before, or in a library).
+        eh?.libraryItemId?.toUuid()?.let { lib ->
+            val resume = eh?.libraryItemPositionTicks?.div(10_000L) ?: 0L
+            Button(if (resume > 60_000) "Play from library · ${resume / 60_000} min in" else "Play from library", modifier = Modifier.fillMaxWidth(), leading = { Text("▶", color = Jc.Text) }) {
+                onPlayItem(com.mackandall.jdvr.PlayRecording(lib))
+            }
+        }
+        val recordModifier = if (p.isOn()) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().focusRequester(first)
+        val bufferNow = buffer
+        if (!rights.record) {
+            Button("Recording is off for this TV", modifier = recordModifier) {}
+        } else if (isBuffer && bufferNow != null && !bufferNow.kept) {
+            // Only a buffer so far: Record keeps it (recorded from when it started).
+            Button("Record (keep the live buffer)", modifier = recordModifier, leading = { Dot(Jc.Recording) }) {
+                act {
+                    Jdvr.backend.keepBuffer(bufferNow.id, true)
+                    "Recording: the live TV buffer is kept."
+                }
+            }
+        } else if (p.isRecording && !isBuffer) {
+            // Under way it stops (what's recorded so far is kept); later, it won't record.
+            Button(if (p.isOn()) "Stop recording" else "Cancel recording", modifier = recordModifier, leading = { if (p.isOn()) Dot(Jc.Recording) else CancelDot() }) {
+                act(if (p.isOn()) "Stopping…" else "Cancelling…", changed = { it.copy(timerId = null) }) {
+                    // Just scheduled here (marked before the guide's reload): ask for its id.
+                    val id =
+                        p.timerId?.takeIf { it != PENDING_TIMER }
+                            ?: Jdvr.backend.program(p.id)?.timerId
+                            ?: error("It isn't scheduled any more.")
+                    Jdvr.backend.cancelRecording(id)
+                    if (p.isOn()) "Recording stopped: what was recorded so far is kept." else "Recording cancelled."
+                }
+            }
+            // Start early / end late, and (JellyDVR Space) where this one is stored. Jellyfin only.
+            if (!Jdvr.isNextPvr) Button("Recording options…", modifier = Modifier.fillMaxWidth()) { recordingOptions = p.timerId?.takeIf { it != PENDING_TIMER } }
+            // Sports overruns: put the normal end back, or add time by hand.
+            val om = OverrunMarks.latest
+            val ov = om?.recording(p.id.toString().plainId())
+            if (om != null && ov != null && om.buttons && !ov.recording && ov.role != "followup") {
+                Button(if (ov.kept) "Follow the game again" else "Keep the normal end", modifier = Modifier.fillMaxWidth()) {
+                    act {
+                        Jdvr.backend.keepNormalEnd(ov.timerId, !ov.kept)?.let { error(it) }
+                        OverrunMarks.refresh(force = true)
+                        if (ov.kept) "It follows the game again." else "Kept to its normal end."
+                    }
+                }
+                Button("Add 15 more minutes", modifier = Modifier.fillMaxWidth()) {
+                    act {
+                        Jdvr.backend.addFifteen(ov.timerId)?.let { error(it) }
+                        OverrunMarks.refresh(force = true)
+                        "15 minutes added to the end."
+                    }
+                }
+            }
+        } else {
+            Button("Record", modifier = recordModifier, leading = { Dot(Jc.Recording) }) {
+                act("Scheduling…", changed = { it.copy(timerId = it.timerId ?: PENDING_TIMER) }) {
+                    Jdvr.backend.record(p.id, series = false)
+                    "Recording scheduled."
+                }
+            }
+        }
+        if (p.isSeries && rights.record) {
+            if (p.seriesTimerId != null) {
+                Button("Cancel series recording", modifier = Modifier.fillMaxWidth(), leading = { SeriesDots(height = 14.dp, crossed = true) }) {
+                    act {
+                        Jdvr.backend.cancelSeries(p.seriesTimerId!!)
+                        "Series recording cancelled."
+                    }
+                }
+            } else {
+                Button("Record series", modifier = Modifier.fillMaxWidth(), leading = { SeriesDots() }) {
+                    // Its series options first (Settings › Record series).
+                    if (Jdvr.prefs.seriesOptionsFirst) {
+                        seriesOptions = true
+                        return@Button
+                    }
+                    act {
+                        Jdvr.backend.record(p.id, series = true)
+                        "Series recording set up."
+                    }
+                }
+            }
+        }
+        if (schedule?.outcome != null && rights.record) {
+            Button("Record this instead", modifier = Modifier.fillMaxWidth(), leading = { Dot(Jc.Amber) }) {
+                act { Jdvr.backend.recordInstead(p.id)?.message }
+            }
+        }
+    }
+    val rightButtons: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
+        // Every later airing of it, with tuner clashes and commercial-free channels (Episode
+        // History); on NextPVR, from its own guide search.
+        // (Until the first answer: where this server's Episode History buttons go.)
+        val ehSoon = !loaded && ProgramAsk.ehAnswers
+        if (eh != null || ehSoon || Jdvr.isNextPvr) {
+            Button("Other airings", modifier = Modifier.fillMaxWidth()) {
+                if (onOtherAirings != null) onOtherAirings(p) else airingsHere = true
+            }
+        }
+        if (Jdvr.isNextPvr && rights.record) {
+            Button("Keyword rule", modifier = Modifier.fillMaxWidth()) { nextPvrRule = "keyword" }
+            Button("Manual recording", modifier = Modifier.fillMaxWidth()) { nextPvrRule = "manual" }
+        }
+        if (airingsHere) {
+            AiringsDialog(programId = p.id, onNote = { msg -> if (onActed != null) onActed(msg) }, onDismiss = { airingsHere = false })
+        }
+        if ((schedule != null || (!loaded && ProgramAsk.scheduleAnswers)) && rights.record) {
+            val fav = schedule?.favourite
+            Button(
+                if (fav == null) "Add to Recording Favourites" else "Remove from Recording Favourites",
+                modifier = Modifier.fillMaxWidth(),
+                leading = { Text(if (fav == null) "☆" else "★", color = Jc.Gold, fontSize = 18.sp) },
+            ) {
+                // Not known yet whether it's a favourite: wait for the answer.
+                if (schedule == null) return@Button
+                if (fav == null) {
+                    act { Jdvr.backend.addFavourite(p.id)?.message }
+                } else {
+                    confirm.press("fav") { act { Jdvr.backend.removeFavourite(fav.id)?.message } }
+                }
+            }
+            if (confirm.armed == "fav") Text("Press again to remove it from Recording Favourites", color = Jc.Amber, fontSize = 13.sp)
+        }
+        if (eh == null && ehSoon) {
+            Button("Mark watched", modifier = Modifier.fillMaxWidth(), leading = { Text("✓", color = Jc.Green) }) {}
+        }
+        eh?.let { info ->
+            Button(if (info.markedWatched) "Unmark watched" else "Mark watched", modifier = Modifier.fillMaxWidth(), leading = { Text("✓", color = Jc.Green) }) {
+                act {
+                    Jdvr.backend.setProgramWatched(p.id, !info.markedWatched)
+                    if (info.markedWatched) "No longer marked watched." else "Marked watched: every airing of this episode shows it."
+                }
+            }
+            if (info.canForget) {
+                Button(if (confirm.armed == "forget") "Press again to forget" else "Forget this episode", modifier = Modifier.fillMaxWidth()) {
+                    confirm.press("forget") {
+                        act {
+                            Jdvr.backend.forgetProgram(p.id)
+                            "Forgotten: it can be recorded again."
+                        }
+                    }
+                }
+            }
+        }
+        showForget?.takeIf { it.episodes > 0 }?.let { sf ->
+            Button(if (confirm.armed == "forgetShow") "Press again: forget all of ${sf.show ?: "this show"}" else "Forget this show (${sf.episodes} episode${if (sf.episodes == 1) "" else "s"})", modifier = Modifier.fillMaxWidth()) {
+                confirm.press("forgetShow") {
+                    act {
+                        val r = Jdvr.backend.forgetShow(p.id, dryRun = false)
+                        if (r == null) "Couldn't forget it." else "Forgot ${sf.show ?: "the show"}: its episodes can be recorded again" + if (r.keptInLibrary > 0) " (copies still in the library still count)." else "."
+                    }
+                }
+            }
+        }
+    }
+
+    // The programme's picture, the channel's logo under it for when it has none.
+    @Composable
+    fun picture(m: Modifier, size: Int, channelTag: Boolean) {
+        Box(m.clip(RoundedCornerShape(12.dp)).background(Jc.Panel2), contentAlignment = Alignment.Center) {
+            channel?.logoUrl?.let { coil3.compose.AsyncImage(model = it, contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Fit, modifier = Modifier.fillMaxSize(0.45f)) }
+            coil3.compose.AsyncImage(
+                model = Jdvr.backend.imageUrl(p.id, size),
+                contentDescription = null,
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+            if (channelTag && channel != null) {
+                Text(
+                    "${channel.number} ${channel.name}",
+                    color = Color.White,
+                    fontSize = 14.sp,
+                    maxLines = 1,
+                    modifier =
+                        Modifier
+                            .align(Alignment.TopStart)
+                            .padding(12.dp)
+                            .background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(8.dp))
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                )
+            }
+        }
+    }
+
     // The panel is as wide as its two columns of buttons need; the header and note wrap to that.
     // Scrolled only as far as focus needs (the TV default puts the focused button a third of the
     // way down, which pushed the titles off the top of a tall panel).
     androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides MinimalScroll) {
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier, propagateMinConstraints = true) {
+    // The height there is (Settings › Programme panel › Picture on top fills what the rest leaves).
+    val room = constraints.maxHeight
     Column(
         modifier =
-            modifier
+            Modifier
                 .onFocusChanged { inside = it.hasFocus }
                 .verticalScroll(androidx.compose.foundation.rememberScrollState())
                 .padding(22.dp),
     ) {
-        FitToButtons(
-            header = {
-                @Composable
-                fun titles() {
-                    Text(p.name, color = Jc.Title, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
-                    val episode = listOfNotNull(p.seasonEpisode, marks.title).joinToString(" · ")
-                    if (episode.isNotEmpty()) Text(episode, color = Jc.Text, fontSize = 16.sp)
-                    // Rich (the channel schedule, a narrower column beside the picture): "Today" or
-                    // "Tomorrow" for the date, and the length in place of the channel it's on.
-                    val day =
-                        if (!rich) {
-                            p.start.day()
-                        } else {
-                            when (java.time.temporal.ChronoUnit.DAYS.between(java.time.LocalDate.now(), p.start.toLocalDate())) {
-                                0L -> "Today"
-                                1L -> "Tomorrow"
-                                else -> p.start.day()
+        if (layout == com.mackandall.jdvr.data.Prefs.SIDE) {
+            // The picture beside one column of buttons: framed 16:9 like the art, and under it the
+            // channel, how long until it starts or ends, and the description.
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                titles()
+                chips()
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.padding(top = 4.dp)) {
+                    Column(Modifier.width(300.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        picture(Modifier.fillMaxWidth().aspectRatio(16f / 9f), 400, channelTag = false)
+                        val now = java.time.LocalDateTime.now()
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            channel?.let { Text("${it.number} ${it.name}", color = Jc.Text, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)) }
+                            programWhen(p, now)?.let { Text(it, color = Jc.Muted, fontSize = 14.sp, maxLines = 1) }
+                        }
+                        if (p.isOn(now)) {
+                            val done = java.time.Duration.between(p.start, now).seconds.toFloat() / java.time.Duration.between(p.start, p.end).seconds.coerceAtLeast(1)
+                            Box(Modifier.fillMaxWidth().height(4.dp).background(Jc.Line, RoundedCornerShape(2.dp))) {
+                                Box(Modifier.fillMaxWidth(done.coerceIn(0f, 1f)).height(4.dp).background(Jc.Focus, RoundedCornerShape(2.dp)))
                             }
                         }
-                    Text(
-                        (if (rich) "$day ${p.start.time()} – ${p.end.time()}" else "$day · ${p.start.time()} – ${p.end.time()}") +
-                            if (rich) " · ${java.time.Duration.between(p.start, p.end).toMinutes()} min" else (channel?.let { " · ${it.number} ${it.name}" } ?: ""),
-                        color = Jc.Muted,
-                        fontSize = 15.sp,
-                    )
-                    programFacts(p)?.let { Text(it, color = Jc.Text, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis) }
-                }
-
-                @Composable
-                fun chips() {
-                    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        if (rich) {
-                            if (p.isRecording && !isBuffer) Chip(if (p.seriesTimerId != null) "● series recording" else "● recording", Jc.Recording)
-                            if (p.isNew && Jdvr.prefs.guideNewBadge) Chip("new", Jc.Green)
-                            if (p.isRepeat) Chip("repeat", Jc.Muted)
-                            if (p.isMovie) Chip("movie", Jc.Muted)
-                        }
-                        MarkChips(marks)
-                        if (isBuffer) Chip("Live TV buffer", Jc.Muted)
-                        if (eh?.markedWatched == true) Chip("marked watched", Jc.Green)
-                        if (rich) rememberStoredIn(p.id, p.isMovie)?.let { Chip("stored in $it", Jc.Focus) }
-                        OverrunChips(p.id.toString().plainId())
+                        notices()
                     }
+                    MenuColumns(left = leftButtons, right = rightButtons, fit = true, single = true)
                 }
-                if (rich) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        // The channel's logo underneath: it shows when the programme has no picture.
-                        Box(Modifier.width(160.dp).aspectRatio(16f / 9f).background(Jc.Panel2, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
-                            channel?.logoUrl?.let { coil3.compose.AsyncImage(model = it, contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Fit, modifier = Modifier.fillMaxSize(0.5f)) }
-                            coil3.compose.AsyncImage(
-                                model = Jdvr.backend.imageUrl(p.id, 300),
-                                contentDescription = null,
-                                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(10.dp)),
-                            )
+            note?.let { Text(it, color = Jc.Muted, fontSize = 14.sp) }
+            extra?.invoke()
+            }
+        } else {
+            val top = layout == com.mackandall.jdvr.data.Prefs.TOP
+            FitToButtons(
+                header = {
+                    if (rich) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                            // The channel's logo underneath: it shows when the programme has no picture.
+                            Box(Modifier.width(160.dp).aspectRatio(16f / 9f).background(Jc.Panel2, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
+                                channel?.logoUrl?.let { coil3.compose.AsyncImage(model = it, contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Fit, modifier = Modifier.fillMaxSize(0.5f)) }
+                                coil3.compose.AsyncImage(
+                                    model = Jdvr.backend.imageUrl(p.id, 300),
+                                    contentDescription = null,
+                                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(10.dp)),
+                                )
+                            }
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                titles()
+                                chips()
+                            }
                         }
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            titles()
-                            chips()
-                        }
+                    } else {
+                        titles()
+                        chips()
                     }
-                } else {
-                    titles()
-                    chips()
-                }
-                // Sports overruns: why this recording has extra time, and until when.
-                OverrunMarks.latest?.recording(p.id.toString().plainId())?.let { r ->
-                    val lines =
-                        listOfNotNull(
-                            when (r.role) {
-                                "followup" -> "Follow-up recording: the rest of ${r.gameTitle}, joined onto the game's recording afterwards."
-                                "game" -> "Game recording: extra time for overtime."
-                                else -> "Pushed back by the game: ${r.gameTitle}."
-                            },
-                            r.gameStatus.takeIf { it.isNotEmpty() }?.let { "Game: $it" + (if (r.score.isNotEmpty()) " · ${r.score}" else "") },
-                            when {
-                                r.kept -> "Kept to its normal end by hand."
-                                r.decided && r.total > 0 -> "Records until about ${r.newEnd?.time() ?: "?"} (+${r.total} min)."
-                                r.estimateMinutes > 0 -> "So far about +${r.estimateMinutes} min; decided 3 minutes before it starts."
-                                else -> null
-                            },
-                            if (r.recording) "Already recording: its end can't change now." else null,
-                        )
-                    Text(
-                        lines.joinToString("\n"),
-                        color = Jc.Amber,
-                        fontSize = 14.sp,
-                        modifier = Modifier.background(Jc.Amber.copy(alpha = 0.12f), RoundedCornerShape(8.dp)).padding(10.dp),
-                    )
-                }
-                p.overview?.let { ScrollingOverview(it, lines = 6, below = first) }
-                schedule?.outcome?.let {
-                    Text(
-                        it.detail,
-                        color = Jc.Amber,
-                        fontSize = 14.sp,
-                        modifier = Modifier.background(Jc.Amber.copy(alpha = 0.12f), RoundedCornerShape(8.dp)).padding(10.dp),
-                    )
-                }
-                Spacer(4)
-            },
-            buttons = {
-                // What this TV may not do (JellyDVR Space's device rights) is named, not offered; the
-                // line keeps the panel's first focus.
-                val rights = deviceRights()
-                // Two columns, so every action stays on the screen: watching and recording on the left,
-                // the rest on the right.
-                MenuColumns(
-                    fit = true,
-                    left = {
-                        if (p.isOn()) {
-                            if (rights.liveTv) {
-                                if (onWatchHere != null) {
-                                    Button("Watch here", modifier = Modifier.fillMaxWidth().focusRequester(first), onClick = onWatchHere)
-                                    Button("Watch full screen", modifier = Modifier.fillMaxWidth(), onClick = onWatch)
-                                } else {
-                                    Button("Watch live", modifier = Modifier.fillMaxWidth().focusRequester(first), onClick = onWatch)
-                                }
-                            } else {
-                                Button("Live TV is off for this TV", modifier = Modifier.fillMaxWidth().focusRequester(first)) {}
-                            }
-                        }
-                        recordingItem?.let { id -> Button("Watch from start", modifier = Modifier.fillMaxWidth(), leading = { Text("⏮", color = Jc.Text) }) { onWatchFromStart(id) } }
-                        // A copy Episode History knows about (recorded before, or in a library).
-                        eh?.libraryItemId?.toUuid()?.let { lib ->
-                            val resume = eh?.libraryItemPositionTicks?.div(10_000L) ?: 0L
-                            Button(if (resume > 60_000) "Play from library · ${resume / 60_000} min in" else "Play from library", modifier = Modifier.fillMaxWidth(), leading = { Text("▶", color = Jc.Text) }) {
-                                onPlayItem(com.mackandall.jdvr.PlayRecording(lib))
-                            }
-                        }
-                        val recordModifier = if (p.isOn()) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().focusRequester(first)
-                        val bufferNow = buffer
-                        if (!rights.record) {
-                            Button("Recording is off for this TV", modifier = recordModifier) {}
-                        } else if (isBuffer && bufferNow != null && !bufferNow.kept) {
-                            // Only a buffer so far: Record keeps it (recorded from when it started).
-                            Button("Record (keep the live buffer)", modifier = recordModifier, leading = { Dot(Jc.Recording) }) {
-                                act {
-                                    Jdvr.backend.keepBuffer(bufferNow.id, true)
-                                    "Recording: the live TV buffer is kept."
-                                }
-                            }
-                        } else if (p.isRecording && !isBuffer) {
-                            // Under way it stops (what's recorded so far is kept); later, it won't record.
-                            Button(if (p.isOn()) "Stop recording" else "Cancel recording", modifier = recordModifier, leading = { if (p.isOn()) Dot(Jc.Recording) else CancelDot() }) {
-                                act(if (p.isOn()) "Stopping…" else "Cancelling…", changed = { it.copy(timerId = null) }) {
-                                    // Just scheduled here (marked before the guide's reload): ask for its id.
-                                    val id =
-                                        p.timerId?.takeIf { it != PENDING_TIMER }
-                                            ?: Jdvr.backend.program(p.id)?.timerId
-                                            ?: error("It isn't scheduled any more.")
-                                    Jdvr.backend.cancelRecording(id)
-                                    if (p.isOn()) "Recording stopped: what was recorded so far is kept." else "Recording cancelled."
-                                }
-                            }
-                            // Start early / end late, and (JellyDVR Space) where this one is stored. Jellyfin only.
-                            if (!Jdvr.isNextPvr) Button("Recording options…", modifier = Modifier.fillMaxWidth()) { recordingOptions = p.timerId?.takeIf { it != PENDING_TIMER } }
-                            // Sports overruns: put the normal end back, or add time by hand.
-                            val om = OverrunMarks.latest
-                            val ov = om?.recording(p.id.toString().plainId())
-                            if (om != null && ov != null && om.buttons && !ov.recording && ov.role != "followup") {
-                                Button(if (ov.kept) "Follow the game again" else "Keep the normal end", modifier = Modifier.fillMaxWidth()) {
-                                    act {
-                                        Jdvr.backend.keepNormalEnd(ov.timerId, !ov.kept)?.let { error(it) }
-                                        OverrunMarks.refresh(force = true)
-                                        if (ov.kept) "It follows the game again." else "Kept to its normal end."
-                                    }
-                                }
-                                Button("Add 15 more minutes", modifier = Modifier.fillMaxWidth()) {
-                                    act {
-                                        Jdvr.backend.addFifteen(ov.timerId)?.let { error(it) }
-                                        OverrunMarks.refresh(force = true)
-                                        "15 minutes added to the end."
-                                    }
-                                }
-                            }
-                        } else {
-                            Button("Record", modifier = recordModifier, leading = { Dot(Jc.Recording) }) {
-                                act("Scheduling…", changed = { it.copy(timerId = it.timerId ?: PENDING_TIMER) }) {
-                                    Jdvr.backend.record(p.id, series = false)
-                                    "Recording scheduled."
-                                }
-                            }
-                        }
-                        if (p.isSeries && rights.record) {
-                            if (p.seriesTimerId != null) {
-                                Button("Cancel series recording", modifier = Modifier.fillMaxWidth(), leading = { SeriesDots(height = 14.dp, crossed = true) }) {
-                                    act {
-                                        Jdvr.backend.cancelSeries(p.seriesTimerId!!)
-                                        "Series recording cancelled."
-                                    }
-                                }
-                            } else {
-                                Button("Record series", modifier = Modifier.fillMaxWidth(), leading = { SeriesDots() }) {
-                                    // Its series options first (Settings › Record series).
-                                    if (Jdvr.prefs.seriesOptionsFirst) {
-                                        seriesOptions = true
-                                        return@Button
-                                    }
-                                    act {
-                                        Jdvr.backend.record(p.id, series = true)
-                                        "Series recording set up."
-                                    }
-                                }
-                            }
-                        }
-                        if (schedule?.outcome != null && rights.record) {
-                            Button("Record this instead", modifier = Modifier.fillMaxWidth(), leading = { Dot(Jc.Amber) }) {
-                                act { Jdvr.backend.recordInstead(p.id)?.message }
-                            }
-                        }
-                    },
-                    right = {
-                        // Every later airing of it, with tuner clashes and commercial-free channels (Episode
-                        // History); on NextPVR, from its own guide search.
-                        // (Until the first answer: where this server's Episode History buttons go.)
-                        val ehSoon = !loaded && ProgramAsk.ehAnswers
-                        if (eh != null || ehSoon || Jdvr.isNextPvr) {
-                            Button("Other airings", modifier = Modifier.fillMaxWidth()) {
-                                if (onOtherAirings != null) onOtherAirings(p) else airingsHere = true
-                            }
-                        }
-                        if (Jdvr.isNextPvr && rights.record) {
-                            Button("Keyword rule", modifier = Modifier.fillMaxWidth()) { nextPvrRule = "keyword" }
-                            Button("Manual recording", modifier = Modifier.fillMaxWidth()) { nextPvrRule = "manual" }
-                        }
-                        if (airingsHere) {
-                            AiringsDialog(programId = p.id, onNote = { msg -> if (onActed != null) onActed(msg) }, onDismiss = { airingsHere = false })
-                        }
-                        if ((schedule != null || (!loaded && ProgramAsk.scheduleAnswers)) && rights.record) {
-                            val fav = schedule?.favourite
-                            Button(
-                                if (fav == null) "Add to Recording Favourites" else "Remove from Recording Favourites",
-                                modifier = Modifier.fillMaxWidth(),
-                                leading = { Text(if (fav == null) "☆" else "★", color = Jc.Gold, fontSize = 18.sp) },
-                            ) {
-                                // Not known yet whether it's a favourite: wait for the answer.
-                                if (schedule == null) return@Button
-                                if (fav == null) {
-                                    act { Jdvr.backend.addFavourite(p.id)?.message }
-                                } else {
-                                    confirm.press("fav") { act { Jdvr.backend.removeFavourite(fav.id)?.message } }
-                                }
-                            }
-                            if (confirm.armed == "fav") Text("Press again to remove it from Recording Favourites", color = Jc.Amber, fontSize = 13.sp)
-                        }
-                        if (eh == null && ehSoon) {
-                            Button("Mark watched", modifier = Modifier.fillMaxWidth(), leading = { Text("✓", color = Jc.Green) }) {}
-                        }
-                        eh?.let { info ->
-                            Button(if (info.markedWatched) "Unmark watched" else "Mark watched", modifier = Modifier.fillMaxWidth(), leading = { Text("✓", color = Jc.Green) }) {
-                                act {
-                                    Jdvr.backend.setProgramWatched(p.id, !info.markedWatched)
-                                    if (info.markedWatched) "No longer marked watched." else "Marked watched: every airing of this episode shows it."
-                                }
-                            }
-                            if (info.canForget) {
-                                Button(if (confirm.armed == "forget") "Press again to forget" else "Forget this episode", modifier = Modifier.fillMaxWidth()) {
-                                    confirm.press("forget") {
-                                        act {
-                                            Jdvr.backend.forgetProgram(p.id)
-                                            "Forgotten: it can be recorded again."
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        showForget?.takeIf { it.episodes > 0 }?.let { sf ->
-                            Button(if (confirm.armed == "forgetShow") "Press again: forget all of ${sf.show ?: "this show"}" else "Forget this show (${sf.episodes} episode${if (sf.episodes == 1) "" else "s"})", modifier = Modifier.fillMaxWidth()) {
-                                confirm.press("forgetShow") {
-                                    act {
-                                        val r = Jdvr.backend.forgetShow(p.id, dryRun = false)
-                                        if (r == null) "Couldn't forget it." else "Forgot ${sf.show ?: "the show"}: its episodes can be recorded again" + if (r.keptInLibrary > 0) " (copies still in the library still count)." else "."
-                                    }
-                                }
-                            }
-                        }
-                    },
-                )
-            },
-            footer = {
-                note?.let { Text(it, color = Jc.Muted, fontSize = 14.sp) }
-                extra?.invoke()
-            },
-        )
+                    notices()
+                    Spacer(4)
+                },
+                buttons = { MenuColumns(left = leftButtons, right = rightButtons, fit = true) },
+                footer = {
+                    note?.let { Text(it, color = Jc.Muted, fontSize = 14.sp) }
+                    extra?.invoke()
+                },
+                picture = if (top) ({ picture(Modifier.fillMaxSize(), 640, channelTag = true) }) else null,
+                room = room - with(androidx.compose.ui.platform.LocalDensity.current) { 44.dp.roundToPx() },
+            )
+        }
+    }
     }
     }
 }
 
 /**
  * The header over two columns of buttons and a note under them, the header and note as wide as
- * the buttons (at least 360 dp), so the panel takes only the room its buttons need.
+ * the buttons (at least 360 dp), so the panel takes only the room its buttons need. With a
+ * [picture] (Settings › Programme panel › Picture on top), the picture goes above it all, as tall
+ * as [room] leaves once the rest is in (no taller than 4:3, left out under 110 dp): a button added
+ * later makes it smaller, never pushes the buttons off the screen.
  */
 @Composable
 private fun FitToButtons(
     header: @Composable () -> Unit,
     buttons: @Composable () -> Unit,
     footer: @Composable () -> Unit,
+    picture: (@Composable () -> Unit)? = null,
+    room: Int = androidx.compose.ui.unit.Constraints.Infinity,
 ) {
     androidx.compose.ui.layout.Layout(content = {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { header() }
         Box { buttons() }
         Column { footer() }
+        if (picture != null) Box { picture() }
     }) { m, c ->
         val gap = 10.dp.roundToPx()
         val b =
@@ -561,14 +638,44 @@ private fun FitToButtons(
                 .Constraints(minWidth = w, maxWidth = w)
         val h = m[0].measure(fixed)
         val f = m[2].measure(fixed)
-        val footerAt = h.height + gap + b.height + gap
-        layout(w, if (f.height > 0) footerAt + f.height else h.height + gap + b.height) {
-            h.place(0, 0)
-            b.place(0, h.height + gap)
+        val rest = h.height + gap + b.height + (if (f.height > 0) gap + f.height else 0)
+        val ph =
+            if (m.size < 4 || room == androidx.compose.ui.unit.Constraints.Infinity) {
+                0
+            } else {
+                (room - rest - gap).coerceAtMost(w * 3 / 4).let { if (it < 110.dp.roundToPx()) 0 else it }
+            }
+        val pic =
+            if (ph > 0) {
+                m[3].measure(
+                    androidx.compose.ui.unit
+                        .Constraints.fixed(w, ph),
+                )
+            } else {
+                null
+            }
+        val y0 = if (pic != null) ph + gap else 0
+        val footerAt = y0 + h.height + gap + b.height + gap
+        layout(w, y0 + rest) {
+            pic?.place(0, 0)
+            h.place(0, y0)
+            b.place(0, y0 + h.height + gap)
             if (f.height > 0) f.place(0, footerAt)
         }
     }
 }
+
+/** "12 min left", "starts in 18 min" (within two hours), else nothing. */
+internal fun programWhen(
+    p: Program,
+    now: java.time.LocalDateTime,
+): String? =
+    when {
+        p.isOn(now) -> "${java.time.Duration.between(now, p.end).toMinutes().coerceAtLeast(1)} min left"
+        p.start.isAfter(now) && java.time.Duration.between(now, p.start).toMinutes() < 120 ->
+            "starts in ${java.time.Duration.between(now, p.start).toMinutes().coerceAtLeast(1)} min"
+        else -> null
+    }
 
 /**
  * Where a programme's actions open (Settings › Guide › Programme actions): docked on the right,
@@ -591,7 +698,7 @@ internal fun androidx.compose.foundation.layout.BoxScope.ProgramActionsHost(
                 Modifier
                     .heightIn(max = 520.dp)
                     .clip(RoundedCornerShape(16.dp))
-                    .background(Jc.Sheet)
+                    .background(Jc.Sheet.overlay())
                     .padding(6.dp),
             ) { content() }
         }
@@ -603,7 +710,7 @@ internal fun androidx.compose.foundation.layout.BoxScope.ProgramActionsHost(
             Modifier
                 .align(Alignment.CenterEnd)
                 .fillMaxHeight()
-                .background(Jc.Sheet)
+                .background(Jc.Sheet.overlay())
                 .onPreviewKeyEvent { e ->
                     if (e.key.nativeKeyCode != android.view.KeyEvent.KEYCODE_BACK) return@onPreviewKeyEvent false
                     if (e.type == androidx.compose.ui.input.key.KeyEventType.KeyUp) onDismiss()

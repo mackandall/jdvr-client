@@ -31,6 +31,7 @@ import androidx.tv.material3.Text
 import com.mackandall.jdvr.data.Jdvr
 import com.mackandall.jdvr.data.attempt
 import com.mackandall.jdvr.ui.Jc
+import com.mackandall.jdvr.ui.overlay
 import kotlinx.coroutines.delay
 import timber.log.Timber
 import java.time.Duration
@@ -220,7 +221,7 @@ internal fun LiveStillWatchingCard() {
     if (!LiveStillWatching.asking) return
     val hours = Jdvr.prefs.liveStillWatchingHours
     val left = LiveStillWatching.secondsLeft
-    Box(Modifier.fillMaxSize().background(Jc.Ink.copy(alpha = 0.82f)), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize().background(Jc.Ink.overlay(0.82f)), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text("Still watching?", color = Jc.Text, fontSize = 34.sp, fontWeight = FontWeight.SemiBold)
             Text(

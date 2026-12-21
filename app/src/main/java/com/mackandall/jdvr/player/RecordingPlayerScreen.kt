@@ -63,6 +63,7 @@ import com.mackandall.jdvr.data.Segment
 import com.mackandall.jdvr.data.attempt
 import com.mackandall.jdvr.ui.Button
 import com.mackandall.jdvr.ui.Jc
+import com.mackandall.jdvr.ui.overlay
 import com.mackandall.jdvr.ui.tryFocus
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -468,7 +469,7 @@ fun RecordingPlayerScreen(
                     Modifier
                         .align(Alignment.TopEnd)
                         .padding(start = 32.dp, end = 32.dp, top = cornerTop)
-                        .background(Jc.Ink.copy(alpha = 0.8f), RoundedCornerShape(10.dp))
+                        .background(Jc.Ink.overlay(0.8f), RoundedCornerShape(10.dp))
                         .padding(14.dp),
             )
         }
@@ -548,7 +549,7 @@ fun RecordingPlayerScreen(
             )
         }
         rec.error?.let {
-            Column(Modifier.align(Alignment.Center).background(Jc.Sheet, RoundedCornerShape(14.dp)).padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.align(Alignment.Center).background(Jc.Sheet.overlay(), RoundedCornerShape(14.dp)).padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(it, color = Jc.Amber, fontSize = 18.sp)
                 Button("Back", primary = true, onClick = onExit)
             }
@@ -626,7 +627,7 @@ private fun RecordingBar(
     below: @Composable () -> Unit,
 ) {
     Column(
-        modifier.fillMaxWidth().background(Jc.Ink.copy(alpha = 0.94f)).padding(horizontal = 36.dp, vertical = 22.dp),
+        modifier.fillMaxWidth().background(Jc.Ink.overlay(0.94f)).padding(horizontal = 36.dp, vertical = 22.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         TitleWithFormats(formats, Modifier.fillMaxWidth()) {

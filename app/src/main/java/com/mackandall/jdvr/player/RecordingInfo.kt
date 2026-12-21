@@ -44,6 +44,7 @@ import com.mackandall.jdvr.data.ItemDetails
 import com.mackandall.jdvr.data.Jdvr
 import com.mackandall.jdvr.ui.Button
 import com.mackandall.jdvr.ui.Jc
+import com.mackandall.jdvr.ui.overlay
 import com.mackandall.jdvr.ui.MinimalScroll
 import com.mackandall.jdvr.ui.RecordingActions
 import com.mackandall.jdvr.ui.day
@@ -124,7 +125,7 @@ fun RecordingTopBox(
             .padding(top = 18.dp)
             .fillMaxWidth(0.76f)
             .clip(RoundedCornerShape(14.dp))
-            .background(Jc.Ink.copy(alpha = 0.92f)),
+            .background(Jc.Ink.overlay(0.92f)),
     ) {
         Column(
             Modifier.width(96.dp).background(Jc.Panel2.seeThrough(0.9f)).padding(vertical = 12.dp),
@@ -176,7 +177,7 @@ fun RecordingInfoPanel(
             modifier
                 .fillMaxHeight()
                 .fillMaxWidth(0.43f)
-                .background(Jc.Ink.copy(alpha = 0.96f))
+                .background(Jc.Ink.overlay(0.96f))
                 .verticalScroll(scroll)
                 .padding(28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),

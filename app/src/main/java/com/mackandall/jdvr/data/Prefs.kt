@@ -182,6 +182,32 @@ class Prefs(
     var programActions by mutableStateOf(p.getString("programActions", DOCKED) ?: DOCKED)
         private set
 
+    /**
+     * The programme panel's layout (guide, search, live TV info): "classic" (titles over two
+     * columns of buttons), "top" (the programme's picture on top, as tall as the buttons leave
+     * room for) or "side" (the picture beside one column of buttons).
+     */
+    var panelLayout by mutableStateOf(p.getString("panelLayout", CLASSIC) ?: CLASSIC)
+        private set
+
+    /**
+     * Pop-ups over a picture (the programme panel, the players' bars and questions, Up Next, the
+     * mini guide): "off" keeps each as it is; "light", "medium" and "strong" let more of the picture
+     * through. Strong is as far as it goes: text stays readable over a busy picture.
+     */
+    var seeThrough by mutableStateOf(p.getString("seeThrough", OFF) ?: OFF)
+        private set
+
+    /** The most opaque a pop-up over a picture may be ([seeThrough]); 1 = as each is drawn. */
+    val seeThroughAlpha: Float
+        get() =
+            when (seeThrough) {
+                LIGHT -> 0.93f
+                MEDIUM -> 0.87f
+                STRONG -> 0.8f
+                else -> 1f
+            }
+
     /** Commercials in recordings: "ask" (a Skip prompt), "auto" or "off". */
     var commercialSkip by mutableStateOf(p.getString("commercialSkip", ASK) ?: ASK)
         private set
@@ -1122,6 +1148,16 @@ class Prefs(
         p.edit().putString("pictureBorder", v).apply()
     }
 
+    fun changePanelLayout(v: String) {
+        panelLayout = v
+        p.edit().putString("panelLayout", v).apply()
+    }
+
+    fun changeSeeThrough(v: String) {
+        seeThrough = v
+        p.edit().putString("seeThrough", v).apply()
+    }
+
     fun changeProgramActions(v: String) {
         programActions = v
         p.edit().putString("programActions", v).apply()
@@ -1221,6 +1257,9 @@ class Prefs(
         const val BOTTOM = "bottom"
         const val DOCKED = "docked"
         const val FLOATING = "floating"
+        const val CLASSIC = "classic"
+        const val LIGHT = "light"
+        const val STRONG = "strong"
         const val ASK = "ask"
         const val AUTO = "auto"
         const val OFF = "off"

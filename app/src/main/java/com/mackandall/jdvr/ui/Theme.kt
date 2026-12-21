@@ -524,6 +524,14 @@ object Jc {
  */
 fun Color.seeThrough(alpha: Float): Color = copy(alpha = this.alpha * alpha)
 
+/**
+ * A pop-up over a picture (Settings › Appearance › See-through pop-ups): drawn [today] as opaque as
+ * it always was, unless the setting asks for lighter; never lighter than Strong, so text stays
+ * readable however busy the picture.
+ */
+fun Color.overlay(today: Float = 1f): Color =
+    copy(alpha = minOf(this.alpha * today, com.mackandall.jdvr.data.Jdvr.prefs.seeThroughAlpha))
+
 /** A screen's background: the theme's ink, or for a light theme with a wash its soft wash. */
 fun Modifier.screenBackground(): Modifier =
     drawBehind {

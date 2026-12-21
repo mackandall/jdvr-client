@@ -47,6 +47,7 @@ import com.mackandall.jdvr.data.Jdvr
 import com.mackandall.jdvr.data.Prefs
 import com.mackandall.jdvr.data.attempt
 import com.mackandall.jdvr.ui.Jc
+import com.mackandall.jdvr.ui.overlay
 import com.mackandall.jdvr.ui.seeThrough
 import com.mackandall.jdvr.ui.time
 import com.mackandall.jdvr.ui.tryFocus
@@ -166,7 +167,7 @@ internal fun FavouritesBar(
     Column(
         modifier
             .fillMaxWidth()
-            .background(Jc.Ink.copy(alpha = 0.86f))
+            .background(Jc.Ink.overlay(0.86f))
             .focusRequester(focus)
             .focusable()
             .onKeyEvent { e ->
