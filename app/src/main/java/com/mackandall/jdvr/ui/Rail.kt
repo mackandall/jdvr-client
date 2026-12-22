@@ -485,7 +485,7 @@ private fun RailItem(
         colors =
             ClickableSurfaceDefaults.colors(
                 containerColor = if (selected) Jc.Panel2 else Jc.Rail,
-                focusedContainerColor = if (npvr) Color(0xFF282828) else Jc.FocusFill,
+                focusedContainerColor = if (npvr) Color(0xFF282828) else if (Jc.Glass) Color.Transparent else Jc.FocusFill,
                 contentColor = if (selected) Jc.Text else Jc.Muted,
                 focusedContentColor = if (npvr) Color.White else Jc.Text,
             ),
@@ -505,6 +505,7 @@ private fun RailItem(
         }
         // SageTV: the focused entry is its glossy blue bar, as on its buttons.
         if (Jc.Style == UiStyle.Sage && focused) Box(Modifier.matchParentSize().sageGloss())
+        if (Jc.Glass && focused) Box(Modifier.matchParentSize().glassGloss())
         Row(Modifier.padding(start = if (withIcon) 10.dp else 16.dp, end = 12.dp, top = pad, bottom = pad), verticalAlignment = Alignment.CenterVertically) {
             if (withIcon) {
                 Box(Modifier.width(base + 10.dp), contentAlignment = Alignment.Center) {

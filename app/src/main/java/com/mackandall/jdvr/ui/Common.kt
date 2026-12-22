@@ -136,9 +136,9 @@ fun Button(
     val emb = Jc.Style == UiStyle.Embuary
     // Channels: the focused button goes pale lavender with dark type, as its guide cells do.
     val chan = Jc.Style == UiStyle.Channels
-    // Gemstone: no solid gem-coloured buttons; focus is a gem outline round a dark, faintly tinted fill
+    // Glass themes (Gemstone): no solid accent buttons; focus is tinted glass with an outline
     // (the main button keeps a faint outline so it still stands out).
-    val gem = Jc.Style == UiStyle.Gem
+    val gem = Jc.Glass
     val filled = primary && !gem
     Surface(
         onClick = onClick,
@@ -168,7 +168,7 @@ fun Button(
                     if (chan) {
                         Color(0xFFE4D9FF)
                     } else if (gem) {
-                        Jc.FocusFill
+                        Color.Transparent
                     } else if (emb && !primary) {
                         Color.White.copy(alpha = 0.26f)
                     } else if (primary && !Jc.Light) {
@@ -205,9 +205,9 @@ fun Button(
         scale = ClickableSurfaceDefaults.scale(focusedScale = if (Jc.Light) 1.06f else 1.03f),
     ) {
         // The gloss fills the whole button, also when it's wider than its label.
-        if (focused && (sage || npvr)) {
+        if (focused && (sage || npvr || gem)) {
             androidx.compose.foundation.layout
-                .Box(Modifier.matchParentSize().then(if (sage) Modifier.sageGloss() else Modifier.nextPvrGloss()))
+                .Box(Modifier.matchParentSize().then(if (sage) Modifier.sageGloss() else if (gem) Modifier.glassGloss() else Modifier.nextPvrGloss()))
         }
         androidx.compose.foundation.layout.Row(
             modifier = Modifier.padding(horizontal = if (compact) 12.dp else 16.dp, vertical = if (compact) 5.dp else 12.dp),
@@ -238,6 +238,22 @@ fun Modifier.sageGloss(): Modifier =
             size =
                 androidx.compose.ui.geometry
                     .Size(size.width, 1.dp.toPx()),
+        )
+    }
+
+/** A glass theme's selection: the accent as tinted glass, lighter in its top half with a sharp step halfway. */
+fun Modifier.glassGloss(): Modifier =
+    drawBehind {
+        val c = Jc.Focus
+        val top = androidx.compose.ui.graphics.lerp(c, Color.White, 0.25f)
+        val low = androidx.compose.ui.graphics.lerp(c, Color.Black, 0.3f)
+        drawRect(
+            androidx.compose.ui.graphics.Brush.verticalGradient(
+                0f to top.copy(alpha = 0.42f),
+                0.49f to c.copy(alpha = 0.24f),
+                0.51f to low.copy(alpha = 0.12f),
+                1f to c.copy(alpha = 0.18f),
+            ),
         )
     }
 

@@ -65,6 +65,9 @@ data class Palette(
     val light: Boolean = false,
     // A light theme without the wash: its ink, solid, behind the screens (and no Backdrop setting).
     val wash: Boolean = true,
+    // Glass selection: focus is the accent as tinted glass, lighter in its top half (SageTV's curve),
+    // with an outline; panels and idle buttons let the picture behind show. A template for dark themes.
+    val glass: Boolean = false,
     // SageTV's themes change more than colours: Home becomes their main menu ([UiStyle]).
     val style: UiStyle = UiStyle.Standard,
     // Screen titles, when not the text colour (NextPVR's yellow).
@@ -308,7 +311,7 @@ val Palettes =
             "SageTV Gemstone",
             ink = Color(0xFF0B0C0F),
             rail = Color(0xFF101115),
-            panel = Color(0xFF0E0F13).copy(alpha = 0.82f),
+            panel = Color(0xFF0E0F13).copy(alpha = 0.62f),
             panel2 = Color(0xFF1C1F26),
             line = Color(0xFF2C3038),
             text = Color(0xFFF2F3F5),
@@ -317,7 +320,9 @@ val Palettes =
             focusFill = Color(0xFF1C2A25),
             onFocus = Color(0xFF07140E),
             sheet = Color(0xFF14161B),
+            button = Color.White.copy(alpha = 0.08f),
             style = UiStyle.Gem,
+            glass = true,
         ),
         // After NextPVR's own client: deep blue glow, black glass, yellow titles, pale-blue selection.
         Palette(
@@ -463,7 +468,7 @@ fun paletteFor(
     val p = paletteFor(key)
     if (p.style != UiStyle.Gem) return p
     val c = gemFor(gem).color
-    return p.copy(focus = c, focusFill = lerp(Color(0xFF14161B), c, 0.22f))
+    return p.copy(focus = c, focusFill = c.copy(alpha = 0.2f))
 }
 
 /** The app's colours, from the current theme (Settings › Appearance); screens follow a change at once. */
@@ -491,6 +496,7 @@ object Jc {
     val Light get() = palette.light
     val Style get() = palette.style
     val Title get() = palette.title ?: palette.text
+    val Glass get() = palette.glass
 
     // The app's name in Home's header and the menu.
     val Brand get() = palette.title ?: palette.focus
