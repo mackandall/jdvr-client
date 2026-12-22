@@ -136,6 +136,10 @@ fun Button(
     val emb = Jc.Style == UiStyle.Embuary
     // Channels: the focused button goes pale lavender with dark type, as its guide cells do.
     val chan = Jc.Style == UiStyle.Channels
+    // Gemstone: no solid gem-coloured buttons; focus is a gem outline round a dark, faintly tinted fill
+    // (the main button keeps a faint outline so it still stands out).
+    val gem = Jc.Style == UiStyle.Gem
+    val filled = primary && !gem
     Surface(
         onClick = onClick,
         modifier = (if (LocalWideButtons.current) modifier.then(Modifier.fillMaxWidth()) else modifier).onFocusChanged { focused = it.isFocused },
@@ -154,7 +158,7 @@ fun Button(
         colors =
             ClickableSurfaceDefaults.colors(
                 containerColor =
-                    if (primary) {
+                    if (filled) {
                         Jc.Focus
                     } else {
                         Jc.Button
@@ -163,6 +167,8 @@ fun Button(
                 focusedContainerColor =
                     if (chan) {
                         Color(0xFFE4D9FF)
+                    } else if (gem) {
+                        Jc.FocusFill
                     } else if (emb && !primary) {
                         Color.White.copy(alpha = 0.26f)
                     } else if (primary && !Jc.Light) {
@@ -170,12 +176,14 @@ fun Button(
                     } else {
                         Jc.FocusFill
                     },
-                contentColor = if (primary) Jc.OnFocus else Jc.OnButton,
+                contentColor = if (filled) Jc.OnFocus else Jc.OnButton,
                 focusedContentColor =
                     if (npvr) {
                         NextPvrInk
                     } else if (chan) {
                         ChannelsInk
+                    } else if (gem) {
+                        Jc.Text
                     } else if (primary && !Jc.Light) {
                         Jc.OnFocus
                     } else {
@@ -184,6 +192,7 @@ fun Button(
             ),
         border =
             ClickableSurfaceDefaults.border(
+                border = if (gem && primary) Border(BorderStroke(1.dp, Jc.Focus.copy(alpha = 0.5f))) else Border.None,
                 focusedBorder =
                     if (chan) {
                         Border.None

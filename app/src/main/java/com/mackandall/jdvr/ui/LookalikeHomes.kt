@@ -244,10 +244,7 @@ fun LookalikeHome(
     onOpenLibrary: (UUID) -> Unit,
 ) {
     val d = rememberLookData(libraries, showRecorded, onPlayRecording, onOpenScreen, onOpenShow, onOpenLibrary)
-    when (Jc.Style) {
-        UiStyle.Channels -> ChannelsHome(entry, d)
-        else -> EmbuaryHome(entry, d)
-    }
+    EmbuaryHome(entry, d)
 }
 
 private val Line = IconSets.first()
@@ -411,109 +408,5 @@ private fun EmbuaryCard(
         }
         Text(c.title, color = Color.White, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         c.sub?.let { Text(it, color = Color(0xFFA9B8CC), fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-    }
-}
-
-// ───────────────────────────── Channels JDVR ─────────────────────────────
-
-@Composable
-private fun ChannelsHome(
-    entry: FocusRequester,
-    d: LookData,
-) {
-    // The heading says where the icon strip's focused icon goes.
-    Row(Modifier.fillMaxSize()) {
-        Column(Modifier.weight(1f).fillMaxHeight()) {
-            Box(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp, end = 58.dp)) {
-                Text(IconStripFocus.label ?: "Home", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.Center))
-                Text(d.now.time(), color = Color(0xFFD6CDEE), fontSize = 13.sp, modifier = Modifier.align(Alignment.CenterEnd).offset(x = 40.dp))
-            }
-            Column(
-                Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                val firstRow = d.rows.firstOrNull()
-                if (d.rows.isEmpty()) Text(if (d.loaded) "Nothing new yet." else "Loading…", color = Jc.Muted, fontSize = 13.sp, modifier = Modifier.padding(start = 14.dp))
-                d.rows.forEach { row ->
-                    Text(if (row.title == "Continue watching") "Up Next" else row.title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 14.dp))
-                    Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = 14.dp, end = 30.dp, top = 6.dp, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        row.cards.forEachIndexed { i, c -> ChannelsCard(c, Modifier.entryIf(row === firstRow && i == 0, entry)) }
-                    }
-                }
-                Text("Browse", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 14.dp))
-                Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = 14.dp, end = 30.dp, top = 6.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    d.nav.filter { it.key != "settings" && it.key != "search" }.forEachIndexed { i, n -> ChannelsCategory(n, Modifier.entryIf(d.loaded && firstRow == null && i == 0, entry)) }
-                }
-            }
-        }
-    }
-}
-@Composable
-private fun ChannelsCard(
-    c: LookCard,
-    modifier: Modifier,
-) {
-    var focused by remember { mutableStateOf(false) }
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.width(184.dp)) {
-        Surface(
-            onClick = c.onClick,
-            modifier = modifier.width(184.dp).height(104.dp).onFocusChanged { focused = it.isFocused },
-            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(6.dp)),
-            colors = ClickableSurfaceDefaults.colors(containerColor = Color(0xFF3B2B63), focusedContainerColor = Color(0xFF3B2B63)),
-            border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(3.dp, Color.White), shape = RoundedCornerShape(6.dp))),
-            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
-        ) {
-            Box(Modifier.fillMaxSize()) {
-                CardArt(c, 15)
-                c.badge?.let { b ->
-                    val red = c.badgeRed
-                    Text(
-                        if (red) "● Recording" else if (b == "NEW") "New" else "$b new",
-                        color = if (red) Color.White else ChannelsInk,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier =
-                            Modifier
-                                .align(Alignment.TopStart)
-                                .padding(6.dp)
-                                .background(if (red) Jc.Recording else Color(0xFFE8E85A), RoundedCornerShape(3.dp))
-                                .padding(horizontal = 5.dp, vertical = 1.dp),
-                    )
-                }
-                if (c.progress > 0f) {
-                    Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(4.dp).background(Color.Black.copy(alpha = 0.5f)))
-                    Box(
-                        Modifier
-                            .align(Alignment.BottomStart)
-                            .fillMaxWidth(c.progress)
-                            .height(4.dp)
-                            .background(Color(0xFFA77BFF)),
-                    )
-                }
-            }
-        }
-        Text(c.title, color = if (focused) Color.White else Color(0xFFD6CDEE), fontSize = 12.sp, fontWeight = if (focused) FontWeight.Bold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        c.sub?.let { Text(it, color = Color(0xFFA99CC8), fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-    }
-}
-
-@Composable
-private fun ChannelsCategory(
-    n: LookNav,
-    modifier: Modifier,
-) {
-    Surface(
-        onClick = n.go,
-        modifier = modifier.width(140.dp).height(58.dp),
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
-        colors = ClickableSurfaceDefaults.colors(containerColor = Color(0xFF4A2F84), focusedContainerColor = Color(0xFFE4D9FF), contentColor = Color.White, focusedContentColor = ChannelsInk),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
-    ) {
-        Row(Modifier.fillMaxSize().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(n.label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
     }
 }

@@ -94,7 +94,7 @@ enum class UiStyle {
 }
 
 /** The look-alike themes that draw their own Home (and keep the slide-out menu). */
-val UiStyle.ownHome get() = this == UiStyle.Embuary || this == UiStyle.Channels
+val UiStyle.ownHome get() = this == UiStyle.Embuary
 
 
 /** Gemstone's accent (the swatches under its card in the theme gallery). */
@@ -106,8 +106,9 @@ data class Gem(
 
 val Gems =
     listOf(
-        Gem("emerald", "Emerald", Color(0xFF3DDC97)),
+        // Sapphire first: Gemstone's own selection is a blue outline.
         Gem("sapphire", "Sapphire", Color(0xFF5AA9FF)),
+        Gem("emerald", "Emerald", Color(0xFF3DDC97)),
         Gem("ruby", "Ruby", Color(0xFFFF5C7A)),
         Gem("amethyst", "Amethyst", Color(0xFFB993FF)),
         Gem("topaz", "Topaz", Color(0xFFFFB648)),

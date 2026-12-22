@@ -457,7 +457,7 @@ class Prefs(
         private set
 
     /** Gemstone's colour (the theme gallery's swatches): a key of [com.mackandall.jdvr.ui.Gems]. */
-    var gem by mutableStateOf(p.getString("gem", "emerald") ?: "emerald")
+    var gem by mutableStateOf(p.getString("gem", "sapphire") ?: "sapphire")
         private set
 
     fun changeGem(v: String) {

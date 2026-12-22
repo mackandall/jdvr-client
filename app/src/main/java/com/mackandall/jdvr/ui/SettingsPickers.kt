@@ -250,9 +250,9 @@ internal fun ThemeGallery(onDismiss: () -> Unit) {
     }
     val groups =
         listOf(
-            "Dark" to Palettes.filter { !it.light && !it.style.ownHome && it.style != UiStyle.Sage && it.style != UiStyle.Gem },
+            "Dark" to Palettes.filter { !it.light && !it.style.ownHome && it.style != UiStyle.Sage && it.style != UiStyle.Gem && it.style != UiStyle.Channels },
             "Light" to Palettes.filter { it.light },
-            "After other apps · their own Home" to Palettes.filter { it.style.ownHome },
+            "After other apps" to Palettes.filter { it.style.ownHome || it.style == UiStyle.Channels },
             "SageTV" to Palettes.filter { it.style == UiStyle.Sage || it.style == UiStyle.Gem },
         )
     Dialog(onDismissRequest = { cancel() }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
