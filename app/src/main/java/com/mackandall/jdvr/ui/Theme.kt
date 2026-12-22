@@ -308,7 +308,7 @@ val Palettes =
         // After SageTV's Gemstone theme: black glass over fanart, one gem colour (picked in the theme gallery).
         Palette(
             "gemstone",
-            "SageTV Gemstone",
+            "Gemstone Glass",
             ink = Color(0xFF0B0C0F),
             // Glass menu: a little darker than the panels, so its entries stay easy to read over posters.
             rail = Color(0xFF0A0B0E).copy(alpha = 0.86f),
@@ -321,7 +321,8 @@ val Palettes =
             focusFill = Color(0xFF1C2A25),
             onFocus = Color(0xFF07140E),
             sheet = Color(0xFF14161B),
-            button = Color.White.copy(alpha = 0.08f),
+            // Mostly solid, so text behind a see-through pop-up doesn't read through its buttons.
+            button = Color(0xFF22252C).copy(alpha = 0.88f),
             style = UiStyle.Gem,
             glass = true,
         ),

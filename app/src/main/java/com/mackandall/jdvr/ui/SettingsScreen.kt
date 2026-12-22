@@ -705,7 +705,7 @@ fun SettingsScreen(
             var gallery by remember { mutableStateOf(false) }
             Options(
                 label = "Theme",
-                help = "The colours of the whole app. Ode to Emby's Apple is light: frosted panels on a soft backdrop. Paper and Daylight are light and plain. SageTV and SageTV Gemstone keep SageTV's navy glow and glossy blue selection.",
+                help = "The colours of the whole app. Ode to Emby's Apple is light: frosted panels on a soft backdrop. Paper and Daylight are light and plain. SageTV keeps SageTV's navy glow and glossy blue selection; Gemstone Glass has see-through glass panels and selection.",
                 options = Palettes.map { Opt(it.key, it.name + if (it.style == UiStyle.Gem) " · ${gemFor(prefs.gem).name}" else "") },
                 selected = paletteFor(prefs.theme).key,
                 modifier = first("appearance"),

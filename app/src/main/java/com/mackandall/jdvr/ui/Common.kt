@@ -168,7 +168,8 @@ fun Button(
                     if (chan) {
                         Color(0xFFE4D9FF)
                     } else if (gem) {
-                        Color.Transparent
+                        // A dark base under the glass: whatever is behind doesn't read through.
+                        Color(0xFF0B0C0F).copy(alpha = 0.8f)
                     } else if (emb && !primary) {
                         Color.White.copy(alpha = 0.26f)
                     } else if (primary && !Jc.Light) {
