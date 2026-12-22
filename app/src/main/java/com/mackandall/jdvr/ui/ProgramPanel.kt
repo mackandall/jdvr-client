@@ -238,8 +238,8 @@ internal fun ProgramPanel(
     val layout = if (rich) com.mackandall.jdvr.data.Prefs.CLASSIC else Jdvr.prefs.panelLayout
 
     @Composable
-    fun titles() {
-        Text(p.name, color = Jc.Title, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
+    fun titles(withName: Boolean = true) {
+        if (withName) Text(p.name, color = Jc.Title, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
         val episode = listOfNotNull(p.seasonEpisode, marks.title).joinToString(" · ")
         if (episode.isNotEmpty()) Text(episode, color = Jc.Text, fontSize = 16.sp)
         // Rich (the channel schedule, a narrower column beside the picture): "Today" or
@@ -283,7 +283,7 @@ internal fun ProgramPanel(
     // Sports overruns, the description and a schedule clash: under the titles, or under the
     // picture beside the buttons.
     @Composable
-    fun notices() {
+    fun notices(plainOverview: Boolean = false) {
         // Sports overruns: why this recording has extra time, and until when.
         OverrunMarks.latest?.recording(p.id.toString().plainId())?.let { r ->
             val lines =
@@ -309,7 +309,13 @@ internal fun ProgramPanel(
                 modifier = Modifier.background(Jc.Amber.copy(alpha = 0.12f), RoundedCornerShape(8.dp)).padding(10.dp),
             )
         }
-        p.overview?.let { ScrollingOverview(it, lines = 6, below = first) }
+        p.overview?.let {
+            if (plainOverview) {
+                Text(it, color = Jc.Text, fontSize = 14.sp, lineHeight = 20.sp)
+            } else {
+                ScrollingOverview(it, lines = 6, below = first)
+            }
+        }
         schedule?.outcome?.let {
             Text(
                 it.detail,
@@ -533,6 +539,10 @@ internal fun ProgramPanel(
         modifier =
             Modifier
                 .onFocusChanged { inside = it.hasFocus }
+                // ▲ never leaves the panel (it used to close it and move the guide up a row).
+                .focusProperties {
+                    onExit = { if (requestedFocusDirection == androidx.compose.ui.focus.FocusDirection.Up) cancelFocusChange() }
+                }
                 .verticalScroll(androidx.compose.foundation.rememberScrollState())
                 .padding(22.dp),
     ) {
@@ -584,12 +594,23 @@ internal fun ProgramPanel(
                                 chips()
                             }
                         }
+                    } else if (top) {
+                        // Picture on top: the name stays; everything else scrolls in one box that
+                        // takes the height the picture and buttons leave (▲ from the buttons).
+                        Text(p.name, color = Jc.Title, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
+                        ScrollingInfo(below = first) {
+                            titles(withName = false)
+                            chips()
+                            notices(plainOverview = true)
+                        }
                     } else {
                         titles()
                         chips()
                     }
-                    notices()
-                    Spacer(4)
+                    if (!top || rich) {
+                        notices()
+                        Spacer(4)
+                    }
                 },
                 buttons = { MenuColumns(left = leftButtons, right = rightButtons, fit = true) },
                 footer = {
@@ -609,8 +630,8 @@ internal fun ProgramPanel(
  * The header over two columns of buttons and a note under them, the header and note as wide as
  * the buttons (at least 360 dp), so the panel takes only the room its buttons need. With a
  * [picture] (Settings › Programme panel › Picture on top), the picture goes above it all, as tall
- * as [room] leaves once the rest is in (no taller than 4:3, left out under 110 dp): a button added
- * later makes it smaller, never pushes the buttons off the screen.
+ * as [room] leaves once the rest is in (no taller than 4:3), and never under [minPicture]: the
+ * header is held to what's left then (its info box scrolls), so the picture always shows.
  */
 @Composable
 private fun FitToButtons(
@@ -619,6 +640,7 @@ private fun FitToButtons(
     footer: @Composable () -> Unit,
     picture: (@Composable () -> Unit)? = null,
     room: Int = androidx.compose.ui.unit.Constraints.Infinity,
+    minPicture: androidx.compose.ui.unit.Dp = 130.dp,
 ) {
     androidx.compose.ui.layout.Layout(content = {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { header() }
@@ -636,14 +658,21 @@ private fun FitToButtons(
         val fixed =
             androidx.compose.ui.unit
                 .Constraints(minWidth = w, maxWidth = w)
-        val h = m[0].measure(fixed)
         val f = m[2].measure(fixed)
+        val bounded = m.size >= 4 && room != androidx.compose.ui.unit.Constraints.Infinity
+        val h =
+            if (bounded) {
+                val left = room - b.height - (if (f.height > 0) gap + f.height else 0) - 2 * gap - minPicture.roundToPx()
+                m[0].measure(fixed.copy(maxHeight = left.coerceAtLeast(120.dp.roundToPx())))
+            } else {
+                m[0].measure(fixed)
+            }
         val rest = h.height + gap + b.height + (if (f.height > 0) gap + f.height else 0)
         val ph =
             if (m.size < 4 || room == androidx.compose.ui.unit.Constraints.Infinity) {
                 0
             } else {
-                (room - rest - gap).coerceAtMost(w * 3 / 4).let { if (it < 110.dp.roundToPx()) 0 else it }
+                (room - rest - gap).coerceAtMost(w * 3 / 4).let { if (it < 80.dp.roundToPx()) 0 else it }
             }
         val pic =
             if (ph > 0) {
@@ -723,6 +752,72 @@ internal fun androidx.compose.foundation.layout.BoxScope.ProgramActionsHost(
 /** "2022 · TV-14 · Action · Thriller": whichever the guide has. */
 internal fun programFacts(p: Program): String? =
     (listOfNotNull(p.year?.toString(), p.rating) + p.genres.take(3)).joinToString(" · ").ifEmpty { null }
+
+/**
+ * Picture on top's info (episode, time, details, description): as tall as the panel leaves it. When
+ * it doesn't all fit it fades out and can take focus (▲ from the buttons): ▼ scrolls it, ▼ off the
+ * end goes to [below]; ▲ at its top stays put, so the guide never moves by accident.
+ */
+@Composable
+private fun ScrollingInfo(
+    below: FocusRequester?,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
+) {
+    val scroll = androidx.compose.foundation.rememberScrollState()
+    val scope = rememberCoroutineScope()
+    var focusedHere by remember { mutableStateOf(false) }
+    val longer = scroll.maxValue > 0
+    val step = with(androidx.compose.ui.platform.LocalDensity.current) { 60.dp.toPx() }
+    Column {
+        Box(
+            Modifier
+                .weight(1f, fill = false)
+                .fillMaxWidth()
+                .border(2.dp, if (focusedHere) Jc.Focus else androidx.compose.ui.graphics.Color.Transparent, RoundedCornerShape(10.dp))
+                .onFocusChanged {
+                    focusedHere = it.isFocused
+                    if (!it.isFocused) scope.launch { scroll.scrollTo(0) }
+                }.focusProperties {
+                    canFocus = longer
+                    below?.let { down = it }
+                }.onPreviewKeyEvent { e ->
+                    if (!focusedHere || e.type != androidx.compose.ui.input.key.KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    when (e.key) {
+                        androidx.compose.ui.input.key.Key.DirectionDown ->
+                            scroll.canScrollForward.also { if (it) scope.launch { scroll.animateScrollBy(step) } }
+                        androidx.compose.ui.input.key.Key.DirectionUp -> {
+                            if (scroll.canScrollBackward) scope.launch { scroll.animateScrollBy(-step) }
+                            true
+                        }
+                        else -> false
+                    }
+                }.focusable(),
+        ) {
+            Column(
+                Modifier.padding(horizontal = 8.dp, vertical = 6.dp).verticalScroll(scroll, enabled = false),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                content = content,
+            )
+            // Fades where there's more: under the bottom edge, and over the top once scrolled.
+            val ink = Jc.Sheet.copy(alpha = 1f)
+            if (scroll.canScrollForward) {
+                Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(28.dp).background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(androidx.compose.ui.graphics.Color.Transparent, ink.copy(alpha = 0.9f)))))
+            }
+            if (scroll.canScrollBackward) {
+                Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(22.dp).background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(ink.copy(alpha = 0.9f), androidx.compose.ui.graphics.Color.Transparent))))
+            }
+        }
+        if (longer) {
+            val hint =
+                when {
+                    !focusedHere -> "▲ More about this programme"
+                    scroll.canScrollForward -> "▼ More"
+                    else -> "End · ▼ back to the buttons"
+                }
+            Text(hint, color = if (focusedHere) Jc.Focus else Jc.Muted, fontSize = 12.sp, modifier = Modifier.padding(start = 8.dp, top = 2.dp))
+        }
+    }
+}
 
 /**
  * The description, [lines] tall. One too long for that can take focus (▲ from the buttons): it
