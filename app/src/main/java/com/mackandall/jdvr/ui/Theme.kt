@@ -312,7 +312,8 @@ val Palettes =
             ink = Color(0xFF0B0C0F),
             // Glass menu: a little darker than the panels, so its entries stay easy to read over posters.
             rail = Color(0xFF0A0B0E).copy(alpha = 0.86f),
-            panel = Color(0xFF0E0F13).copy(alpha = 0.62f),
+            // Grey glass, so panels read against the black (and still let a picture show).
+            panel = Color(0xFF2A2E37).copy(alpha = 0.55f),
             panel2 = Color(0xFF1C1F26),
             line = Color(0xFF2C3038),
             text = Color(0xFFF2F3F5),
@@ -545,6 +546,18 @@ fun Modifier.screenBackground(): Modifier =
             }
             swoosh(0.76f, 0.72f, 0.83f, 0.73f, 0.6f, 2f * density)
             swoosh(0.8f, 0.78f, 0.89f, 0.79f, 0.38f, 1.5f * density)
+            return@drawBehind
+        }
+        if (Jc.Style == UiStyle.Gem) {
+            // Gemstone: black with a soft grey sheen from the top left, for the glass to sit on.
+            drawRect(Color(0xFF07080A))
+            drawRect(
+                Brush.radialGradient(
+                    listOf(Color(0xFF2B2F38), Color(0xFF14161B), Color(0xFF07080A)),
+                    center = Offset(size.width * 0.3f, size.height * 0.05f),
+                    radius = size.width * 0.8f,
+                ),
+            )
             return@drawBehind
         }
         if (Jc.Style == UiStyle.NextPvr) {

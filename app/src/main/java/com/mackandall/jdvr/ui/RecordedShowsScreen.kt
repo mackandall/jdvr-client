@@ -218,25 +218,8 @@ fun RecordedShowsScreen(
         return
     }
 
-    // Gemstone: the focused show's fanart behind the wall, under black glass.
-    if (Jc.Style == UiStyle.Gem) {
-        androidx.compose.animation.Crossfade(
-            targetState = focusedCard?.toUuid(),
-            animationSpec =
-                androidx.compose.animation.core
-                    .tween(600),
-            label = "gem fanart",
-        ) { id ->
-            if (id != null) AsyncImage(model = Jdvr.backend.backdropUrl(id), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-        }
-        Box(
-            Modifier.fillMaxSize().background(
-                androidx.compose.ui.graphics
-                    .Color(0xC708090C),
-            ),
-        )
-    } else {
-        // The other themes: the focused show's picture at the top right (a NextPVR show's from its
+    run {
+        // Every theme: the focused show's picture at the top right (a NextPVR show's from its
         // newest recording), once focus rests on a card.
         var artCard by remember { mutableStateOf<RecordingCard?>(null) }
         LaunchedEffect(focusedCard, cards) {
