@@ -51,7 +51,6 @@ import com.mackandall.jdvr.ui.RecordedShowsScreen
 import com.mackandall.jdvr.ui.ScheduledScreen
 import com.mackandall.jdvr.ui.SeriesScreen
 import com.mackandall.jdvr.ui.SettingsScreen
-import com.mackandall.jdvr.ui.menuHome
 import com.mackandall.jdvr.ui.ownHome
 import com.mackandall.jdvr.ui.screenBackground
 import com.mackandall.jdvr.ui.tryFocus
@@ -241,15 +240,6 @@ fun AppRoot(
         backStack.clear()
         place = p
     }
-    // The SageTV themes have no slide-out menu: Home is their menu. Back on it twice leaves the app.
-    val themedHome = Jc.Style.menuHome
-    var exitArmed by remember { mutableStateOf(false) }
-    LaunchedEffect(exitArmed) {
-        if (exitArmed) {
-            delay(3000)
-            exitArmed = false
-        }
-    }
     var railOpen by remember { mutableStateOf(false) }
     // Opened from the icon strip: the entry to start on, and whether with the libraries open.
     var railFocusKey by remember { mutableStateOf<String?>(null) }
@@ -358,10 +348,8 @@ fun AppRoot(
     }
 
     // The icon strip (Settings › Menu, kept per theme): the menu's places down the left of every
-    // screen; not on a Home that is itself a menu (SageTV, Gemstone).
-    val channelsStrip =
-        Jdvr.prefs.iconStrip &&
-            !(screen == Screen.Home && Jc.Style.menuHome)
+    // screen.
+    val channelsStrip = Jdvr.prefs.iconStrip
     // Hidden until ◄: ◄ from the screen's left edge brings the strip out over the screen (◄ again
     // opens the menu); ►, Back, or focus leaving it any other way puts it away.
     val stripHides = channelsStrip && Jdvr.prefs.iconStripHidden
@@ -438,7 +426,7 @@ fun AppRoot(
             }.onKeyEvent { e ->
                 // Left that nothing on the screen used: at the left edge (in the guide: at "now",
                 // nothing earlier to scroll to), so open the rail.
-                if (!railOpen && !themedHome && playingChannel == null && playingRecording == null && !multiviewUp &&
+                if (!railOpen && playingChannel == null && playingRecording == null && !multiviewUp &&
                     e.type == KeyEventType.KeyDown && e.key == Key.DirectionLeft
                 ) {
                     val fromStrip = com.mackandall.jdvr.ui.IconStripFocus.key
@@ -475,17 +463,6 @@ fun AppRoot(
 
                 screen != Screen.Home -> {
                     place = Place(Screen.Home)
-                }
-
-                themedHome && exitArmed -> {
-                    backActivity?.finish()
-                }
-
-                themedHome -> {
-                    exitArmed = true
-                    android.widget.Toast
-                        .makeText(backActivity, "Press Back again to exit", android.widget.Toast.LENGTH_SHORT)
-                        .show()
                 }
 
                 else -> {
@@ -558,27 +535,7 @@ fun AppRoot(
             androidx.compose.runtime.CompositionLocalProvider(com.mackandall.jdvr.ui.LocalWatchLive provides { id: UUID -> watchChannel(id) }) {
                 when (screen) {
                     Screen.Home -> {
-                        // Both SageTV themes: Home is SageTV's menu (Gemstone draws it in its own look).
-                        if (themedHome) {
-                            com.mackandall.jdvr.ui.SageHome(
-                                entry = entry,
-                                libraries = shownLibraries,
-                                showRecorded = hasDvr,
-                                showTrash = hasTrash,
-                                onOpenScreen = { goTo(Place(it)) },
-                                onOpenGuide = { at, ch -> goTo(Place(Screen.Guide, guideAt = at, guideChannel = ch)) },
-                                onOpenRecordings = { goTo(Place(Screen.RecordedShows, recordingsPreset = it)) },
-                                onOpenLibrary = { goTo(Place(Screen.Library, libraryId = it)) },
-                                onOpenMenuSettings = { goTo(Place(Screen.Settings, settingsMenuPage = true)) },
-                                onPlayChannel = { watchChannel(it) },
-                                onSignOut = {
-                                    Jdvr.signOut()
-                                    signedIn = false
-                                },
-                                onSwitchServer = onSwitchServer,
-                                onExit = { backActivity?.finish() },
-                            )
-                        } else if (Jc.Style.ownHome) {
+                        if (Jc.Style.ownHome) {
                             // Embuary and Channels look-alikes: Home laid out as theirs.
                             com.mackandall.jdvr.ui.LookalikeHome(
                                 entry = entry,

@@ -503,6 +503,8 @@ private fun RailItem(
                     .background(Jc.Green),
             )
         }
+        // SageTV: the focused entry is its glossy blue bar, as on its buttons.
+        if (Jc.Style == UiStyle.Sage && focused) Box(Modifier.matchParentSize().sageGloss())
         Row(Modifier.padding(start = if (withIcon) 10.dp else 16.dp, end = 12.dp, top = pad, bottom = pad), verticalAlignment = Alignment.CenterVertically) {
             if (withIcon) {
                 Box(Modifier.width(base + 10.dp), contentAlignment = Alignment.Center) {

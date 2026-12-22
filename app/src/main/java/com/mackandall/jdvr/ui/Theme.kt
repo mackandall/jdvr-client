@@ -96,8 +96,6 @@ enum class UiStyle {
 /** The look-alike themes that draw their own Home (and keep the slide-out menu). */
 val UiStyle.ownHome get() = this == UiStyle.Embuary || this == UiStyle.Channels
 
-/** The themes whose Home is their main menu (no slide-out menu). */
-val UiStyle.menuHome get() = this == UiStyle.Sage || this == UiStyle.Gem
 
 /** Gemstone's accent (the swatches under its card in the theme gallery). */
 data class Gem(
@@ -518,7 +516,7 @@ fun Color.overlay(today: Float = 1f): Color =
 fun Modifier.screenBackground(): Modifier =
     drawBehind {
         if (Jc.Style == UiStyle.Sage) {
-            // SageTV's backdrop: navy, lit from the top left.
+            // SageTV's backdrop: navy, lit from the top left, with its two faint swoosh lines low down.
             drawRect(Color(0xFF06122F))
             drawRect(
                 Brush.radialGradient(
@@ -527,6 +525,17 @@ fun Modifier.screenBackground(): Modifier =
                     radius = size.width * 0.75f,
                 ),
             )
+            val w = size.width
+            val h = size.height
+            fun swoosh(y0: Float, y1: Float, y2: Float, y3: Float, alpha: Float, width: Float) {
+                val p = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(0f, h * y0)
+                    cubicTo(w * 0.25f, h * y1, w * 0.55f, h * y2, w, h * y3)
+                }
+                drawPath(p, Color(0xFF3D74C9).copy(alpha = alpha), style = androidx.compose.ui.graphics.drawscope.Stroke(width))
+            }
+            swoosh(0.76f, 0.72f, 0.83f, 0.73f, 0.6f, 2f * density)
+            swoosh(0.8f, 0.78f, 0.89f, 0.79f, 0.38f, 1.5f * density)
             return@drawBehind
         }
         if (Jc.Style == UiStyle.NextPvr) {
