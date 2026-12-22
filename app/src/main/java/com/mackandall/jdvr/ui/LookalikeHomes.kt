@@ -65,7 +65,7 @@ import java.time.ZoneId
 import java.util.UUID
 
 /*
- * Home in the look-alike themes (JDVR Embuary, Channels JDVR, JDVR Estuary): the same things as the
+ * Home in the look-alike themes (JDVR Embuary, Channels JDVR): the same things as the
  * tile Home (what's on next, new recordings, where you left off) laid out the way each of those
  * apps lays out its own Home. The slide-out menu stays (◄ at the left edge, or Back).
  */
@@ -246,7 +246,6 @@ fun LookalikeHome(
     val d = rememberLookData(libraries, showRecorded, onPlayRecording, onOpenScreen, onOpenShow, onOpenLibrary)
     when (Jc.Style) {
         UiStyle.Channels -> ChannelsHome(entry, d)
-        UiStyle.Estuary -> EstuaryHome(entry, d)
         else -> EmbuaryHome(entry, d)
     }
 }
@@ -515,173 +514,6 @@ private fun ChannelsCategory(
     ) {
         Row(Modifier.fillMaxSize().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(n.label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
-    }
-}
-
-// ───────────────────────────── JDVR Estuary ─────────────────────────────
-
-@Composable
-private fun EstuaryHome(
-    entry: FocusRequester,
-    d: LookData,
-) {
-    val accent = Jc.Focus
-    // Kodi starts on the menu's first entry, not its search box (the first thing focus would find).
-    LaunchedEffect(Unit) {
-        delay(120)
-        entry.tryFocus()
-    }
-    Box(Modifier.fillMaxSize()) {
-        // The header: the app at the left, the time and date at the right.
-        Row(Modifier.padding(start = 16.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Glyph(MenuIcon.Recorded, 20.dp, accent)
-            Text("JDVR", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-        }
-        Column(Modifier.align(Alignment.TopEnd).padding(end = 16.dp, top = 8.dp), horizontalAlignment = Alignment.End) {
-            Text(d.now.time(), color = Color.White, fontSize = 15.sp)
-            Text(
-                d.now.format(
-                    java.time.format.DateTimeFormatter
-                        .ofPattern("EEEE, d MMMM yyyy"),
-                ),
-                color = Color(0xFFB7CAD4),
-                fontSize = 10.sp,
-            )
-        }
-        Row(Modifier.fillMaxSize().padding(start = 16.dp, top = 52.dp, bottom = 16.dp)) {
-            // The menu panel.
-            Column(
-                Modifier
-                    .width(190.dp)
-                    .fillMaxHeight()
-                    .background(Color.Black.copy(alpha = 0.32f))
-                    .padding(vertical = 9.dp),
-            ) {
-                d.nav.firstOrNull { it.key == "search" }?.let { s -> EstuarySearch(s.go) }
-                Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                    d.nav.filter { it.key != "search" && it.key != "settings" }.forEachIndexed { i, n -> EstuaryMenuItem(n, accent, Modifier.entryIf(i == 0, entry)) }
-                }
-                Row(Modifier.fillMaxWidth().padding(horizontal = 9.dp, vertical = 4.dp), horizontalArrangement = Arrangement.SpaceAround) {
-                    d.nav.firstOrNull { it.key == "series" }?.let { EstuaryFootIcon(MenuIcon.Series, accent, it.go) }
-                    d.nav.firstOrNull { it.key == "settings" }?.let { EstuaryFootIcon(MenuIcon.Settings, accent, it.go) }
-                    d.nav.firstOrNull { it.key == "search" }?.let { EstuaryFootIcon(MenuIcon.Search, accent, it.go) }
-                }
-            }
-            // The widgets: rows of posters.
-            Column(
-                Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .verticalScroll(rememberScrollState())
-                    .padding(top = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                if (d.rows.isEmpty()) Text(if (d.loaded) "Nothing new yet." else "Loading…", color = Color(0xFFB7CAD4), fontSize = 13.sp, modifier = Modifier.padding(start = 24.dp))
-                d.rows.forEach { row ->
-                    Text(row.title, color = Color.White, fontSize = 13.sp, modifier = Modifier.padding(start = 24.dp))
-                    Row(
-                        Modifier.horizontalScroll(rememberScrollState()).padding(start = 24.dp, end = 20.dp, top = 6.dp, bottom = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        row.cards.forEach { c -> EstuaryPoster(c, accent) }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun EstuarySearch(onClick: () -> Unit) {
-    Surface(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 9.dp).padding(bottom = 9.dp).height(28.dp),
-        shape = ClickableSurfaceDefaults.shape(RectangleShape),
-        colors = ClickableSurfaceDefaults.colors(containerColor = Color.White.copy(alpha = 0.08f), focusedContainerColor = Jc.Focus, contentColor = Color(0xFFDCE7EC), focusedContentColor = Color.White),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
-    ) {
-        Row(Modifier.fillMaxSize().padding(horizontal = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Search…", fontSize = 12.sp, modifier = Modifier.weight(1f))
-            Glyph(MenuIcon.Search, 14.dp, Color.White)
-        }
-    }
-}
-
-@Composable
-private fun EstuaryMenuItem(
-    n: LookNav,
-    accent: Color,
-    modifier: Modifier,
-) {
-    Surface(
-        onClick = n.go,
-        modifier = modifier.fillMaxWidth().padding(horizontal = 9.dp).height(if (n.sub != null) 40.dp else 33.dp),
-        shape = ClickableSurfaceDefaults.shape(RectangleShape),
-        colors = ClickableSurfaceDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = accent, contentColor = Color.White, focusedContentColor = Color.White),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
-    ) {
-        Row(Modifier.fillMaxSize().padding(horizontal = 9.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Glyph(n.icon, 15.dp, Color.White)
-            Column {
-                Text(n.label, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                n.sub?.let { Text(it, color = Color(0xFFE6F3F8), fontSize = 9.sp, maxLines = 1) }
-            }
-        }
-    }
-}
-
-@Composable
-private fun EstuaryFootIcon(
-    icon: MenuIcon,
-    accent: Color,
-    onClick: () -> Unit,
-) {
-    Surface(
-        onClick = onClick,
-        modifier = Modifier.size(32.dp),
-        shape = ClickableSurfaceDefaults.shape(RectangleShape),
-        colors = ClickableSurfaceDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = accent),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
-    ) { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Glyph(icon, 18.dp, Color.White) } }
-}
-
-@Composable
-private fun EstuaryPoster(
-    c: LookCard,
-    accent: Color,
-) {
-    Surface(
-        onClick = c.onClick,
-        modifier = Modifier.width(99.dp).height(148.dp),
-        shape = ClickableSurfaceDefaults.shape(RectangleShape),
-        colors = ClickableSurfaceDefaults.colors(containerColor = Color(0xFF16485F), focusedContainerColor = Color(0xFF16485F)),
-        border = ClickableSurfaceDefaults.border(border = Border(BorderStroke(1.dp, Color.White.copy(alpha = 0.08f))), focusedBorder = Border(BorderStroke(3.dp, accent))),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.06f),
-    ) {
-        Box(Modifier.fillMaxSize()) {
-            c.image?.let { AsyncImage(model = it, contentDescription = c.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.45f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.8f))))
-            Column(Modifier.align(Alignment.BottomStart).padding(7.dp)) {
-                val shadow = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.7f), blurRadius = 4f))
-                Text(c.title, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis, style = shadow)
-                c.sub?.let { Text(it, color = Color(0xFFE6F3F8), fontSize = 8.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, style = shadow) }
-            }
-            if (c.badgeRed && c.badge != null) {
-                Text("● REC", color = Color.White, fontSize = 8.sp, fontWeight = FontWeight.Bold, modifier = Modifier.background(Color(0xFFE0443A)).padding(horizontal = 4.dp, vertical = 1.dp))
-            } else if (c.badge != null) {
-                Text(c.badge, color = Color.White, fontSize = 8.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.TopEnd).background(accent).padding(horizontal = 4.dp, vertical = 1.dp))
-            }
-            if (c.progress > 0f) {
-                Box(
-                    Modifier
-                        .align(Alignment.BottomStart)
-                        .fillMaxWidth(c.progress)
-                        .height(3.dp)
-                        .background(accent),
-                )
-            }
         }
     }
 }

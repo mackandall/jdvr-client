@@ -376,9 +376,6 @@ private fun ThemeSample(p: Palette) {
                 if (p.style == UiStyle.Embuary) {
                     drawRect(Brush.verticalGradient(listOf(Color(0xFF0A1E3E), Color(0xFF1E2A55), Color(0xFF3A3360))))
                 }
-                if (p.style == UiStyle.Estuary) {
-                    drawRect(Brush.linearGradient(listOf(Color(0xFF10425A), Color(0xFF0A2B3C), Color(0xFF051923)), start = Offset.Zero, end = Offset(size.width, size.height)))
-                }
             },
     ) {
         Box(Modifier.width(16.dp).fillMaxHeight().background(p.rail))

@@ -136,17 +136,13 @@ fun Button(
     val emb = Jc.Style == UiStyle.Embuary
     // Channels: the focused button goes pale lavender with dark type, as its guide cells do.
     val chan = Jc.Style == UiStyle.Channels
-    // Estuary: square buttons on black glass; focus fills them cyan.
-    val est = Jc.Style == UiStyle.Estuary
     Surface(
         onClick = onClick,
         modifier = (if (LocalWideButtons.current) modifier.then(Modifier.fillMaxWidth()) else modifier).onFocusChanged { focused = it.isFocused },
         shape =
             ClickableSurfaceDefaults.shape(
                 RoundedCornerShape(
-                    if (est) {
-                        0.dp
-                    } else if (emb) {
+                    if (emb) {
                         3.dp
                     } else if (chan) {
                         6.dp
@@ -158,9 +154,7 @@ fun Button(
         colors =
             ClickableSurfaceDefaults.colors(
                 containerColor =
-                    if (est && !primary) {
-                        Color.Black.copy(alpha = 0.3f)
-                    } else if (primary) {
+                    if (primary) {
                         Jc.Focus
                     } else {
                         Jc.Button
@@ -169,8 +163,6 @@ fun Button(
                 focusedContainerColor =
                     if (chan) {
                         Color(0xFFE4D9FF)
-                    } else if (est) {
-                        Jc.Focus
                     } else if (emb && !primary) {
                         Color.White.copy(alpha = 0.26f)
                     } else if (primary && !Jc.Light) {
@@ -193,7 +185,7 @@ fun Button(
         border =
             ClickableSurfaceDefaults.border(
                 focusedBorder =
-                    if (chan || est) {
+                    if (chan) {
                         Border.None
                     } else if (emb) {
                         Border(BorderStroke(3.dp, Color.White))

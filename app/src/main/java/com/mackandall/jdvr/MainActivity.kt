@@ -358,10 +358,10 @@ fun AppRoot(
     }
 
     // The icon strip (Settings › Menu, kept per theme): the menu's places down the left of every
-    // screen; not on a Home that is itself a menu (SageTV, Gemstone) or JDVR Estuary's.
+    // screen; not on a Home that is itself a menu (SageTV, Gemstone).
     val channelsStrip =
         Jdvr.prefs.iconStrip &&
-            !(screen == Screen.Home && (Jc.Style.menuHome || Jc.Style == com.mackandall.jdvr.ui.UiStyle.Estuary))
+            !(screen == Screen.Home && Jc.Style.menuHome)
     // Hidden until ◄: ◄ from the screen's left edge brings the strip out over the screen (◄ again
     // opens the menu); ►, Back, or focus leaving it any other way puts it away.
     val stripHides = channelsStrip && Jdvr.prefs.iconStripHidden
@@ -579,7 +579,7 @@ fun AppRoot(
                                 onExit = { backActivity?.finish() },
                             )
                         } else if (Jc.Style.ownHome) {
-                            // Embuary, Channels and Estuary look-alikes: Home laid out as theirs.
+                            // Embuary and Channels look-alikes: Home laid out as theirs.
                             com.mackandall.jdvr.ui.LookalikeHome(
                                 entry = entry,
                                 libraries = shownLibraries,

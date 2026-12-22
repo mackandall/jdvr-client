@@ -837,8 +837,6 @@ internal fun GuideScreen(
                                     val options = com.mackandall.jdvr.data.Prefs.GUIDE_HOURS
                                     Jdvr.prefs.changeGuideHours(options[(options.indexOf(Jdvr.prefs.guideHours) + 1) % options.size])
                                 }
-                                // JDVR Estuary: what the cell colours mean, and the recording dots.
-                                if (Jc.Style == UiStyle.Estuary) EstuaryLegend(channels?.size, Modifier.padding(start = 10.dp, bottom = 6.dp))
                             }
                             val list = channels
                             if (list == null) {
@@ -1444,7 +1442,7 @@ private fun RowScope.ChannelLabel(channel: Channel) {
         }
         return
     }
-    if (number) Text(channel.number, color = if (Jc.Style == UiStyle.Estuary) Jc.Focus else Jc.Text, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, modifier = if (logo) Modifier.width(48.dp) else Modifier)
+    if (number) Text(channel.number, color = Jc.Text, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, modifier = if (logo) Modifier.width(48.dp) else Modifier)
     if (!logo) return
     if (channel.logoUrl != null) {
         AsyncImage(model = channel.logoUrl, contentDescription = channel.name, modifier = Modifier.height(if (compact) 26.dp else 34.dp).width(84.dp))
@@ -1555,14 +1553,11 @@ private fun ProgramCell(
     val npvr = Jc.Style == UiStyle.NextPvr
     // Channels JDVR: purple cells, gold ones will record; the focused cell goes pale lavender with dark type.
     val chan = Jc.Style == UiStyle.Channels
-    // JDVR Estuary: cells in their genre's colour; the focused one cyan.
-    val estuary = Jc.Style == UiStyle.Estuary
     var cellFocused by remember { mutableStateOf(false) }
     val idle =
         when {
             chan && extras.realRecording(program) -> Color(0xFF8A7623)
             chan -> Color(0xFF3B2B63)
-            estuary -> estuaryGenreColour(program)
             sage && extras.isFavourite(program) -> Jc.Green.copy(alpha = 0.55f)
             sage && extras.realRecording(program) -> Jc.Recording.copy(alpha = 0.45f)
             npvr && extras.realRecording(program) -> Color(0xFF8F0A00)
@@ -1577,8 +1572,6 @@ private fun ProgramCell(
     val subColor =
         if (darkType) {
             darkInk.copy(alpha = 0.75f)
-        } else if (estuary) {
-            Color.White.copy(alpha = 0.78f)
         } else if (npvr && cellFocused) {
             Color.White.copy(alpha = 0.8f)
         } else {
@@ -1611,7 +1604,7 @@ private fun ProgramCell(
                         else -> false
                     }
                 },
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(if (estuary) 0.dp else if (chan) 4.dp else 8.dp)),
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(if (chan) 4.dp else 8.dp)),
         colors =
             ClickableSurfaceDefaults.colors(
                 containerColor = idle,
@@ -1626,7 +1619,7 @@ private fun ProgramCell(
                 contentColor = Jc.Text,
                 focusedContentColor = titleColor,
             ),
-        border = ClickableSurfaceDefaults.border(focusedBorder = if (npvr || chan || estuary) Border.None else Border(BorderStroke(2.dp, Jc.Focus))),
+        border = ClickableSurfaceDefaults.border(focusedBorder = if (npvr || chan) Border.None else Border(BorderStroke(2.dp, Jc.Focus))),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
     ) {
         Box(Modifier.fillMaxSize()) {
@@ -1715,58 +1708,6 @@ private fun CellMarks(
 internal val ChannelsInk = Color(0xFF1D1631)
 internal val ChannelsLavender = Color(0xFFCDBDF2)
 internal val ChannelsPlate = Color(0xFF5B4694)
-
-/** JDVR Estuary's guide legend: a swatch per genre colour, then the red recording dot. */
-@Composable
-private fun EstuaryLegend(
-    channelCount: Int?,
-    modifier: Modifier,
-) {
-    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        listOf(
-            "News" to EstuaryNews,
-            "Movies" to EstuaryMovie,
-            "Sports" to EstuarySport,
-            "Drama" to EstuaryDrama,
-            "Comedy" to EstuaryComedy,
-            "Kids" to EstuaryKids,
-            "Other" to EstuaryOther,
-        ).forEach { (name, c) ->
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                Box(Modifier.size(width = 11.dp, height = 8.dp).background(c))
-                Text(name, color = Color(0xFFDCE7EC), fontSize = 11.sp)
-            }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            Box(Modifier.size(7.dp).background(Jc.Recording, CircleShape))
-            Text("Will record", color = Color(0xFFDCE7EC), fontSize = 11.sp)
-        }
-        // Estuary's footer count.
-        channelCount?.let { Text("Channels: $it", color = Color.White, fontSize = 11.sp, modifier = Modifier.padding(start = 8.dp)) }
-    }
-}
-
-private val EstuaryNews = Color(0xFF2D5F86)
-private val EstuaryMovie = Color(0xFF7A4A2A)
-private val EstuarySport = Color(0xFF3D6B2E)
-private val EstuaryDrama = Color(0xFF5B3D70)
-private val EstuaryComedy = Color(0xFF6E6326)
-private val EstuaryKids = Color(0xFF2E6A6A)
-private val EstuaryOther = Color(0xFF33505C)
-
-/** JDVR Estuary: a guide cell's colour by its genre (news, movie, sport, drama, comedy, other). */
-internal fun estuaryGenreColour(p: Program): Color {
-    val g = p.genres.joinToString(" ").lowercase()
-    return when {
-        p.isMovie || "movie" in g || "film" in g -> EstuaryMovie
-        "news" in g || "weather" in g -> EstuaryNews
-        "sport" in g || "football" in g || "basketball" in g || "baseball" in g || "hockey" in g || "soccer" in g -> EstuarySport
-        "comedy" in g || "sitcom" in g -> EstuaryComedy
-        "drama" in g || "crime" in g || "mystery" in g || "thriller" in g || "suspense" in g -> EstuaryDrama
-        "children" in g || "kids" in g || "animat" in g || "anime" in g -> EstuaryKids
-        else -> EstuaryOther
-    }
-}
 
 /** What OK opens on [p] when it doesn't watch: the programme panel, and its main choices (Watch only while on). */
 private fun panelHint(p: Program, store: Boolean = false): String =

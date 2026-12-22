@@ -91,13 +91,10 @@ enum class UiStyle {
 
     // After Channels DVR: deep purple, an icon strip down the left, lavender guide channels.
     Channels,
-
-    // After Kodi's Estuary: teal gradient, a left menu panel on Home, genre-coloured guide cells.
-    Estuary,
 }
 
 /** The look-alike themes that draw their own Home (and keep the slide-out menu). */
-val UiStyle.ownHome get() = this == UiStyle.Embuary || this == UiStyle.Channels || this == UiStyle.Estuary
+val UiStyle.ownHome get() = this == UiStyle.Embuary || this == UiStyle.Channels
 
 /** The themes whose Home is their main menu (no slide-out menu). */
 val UiStyle.menuHome get() = this == UiStyle.Sage || this == UiStyle.Gem
@@ -383,25 +380,6 @@ val Palettes =
             sheet = Color(0xFF241B3D),
             style = UiStyle.Channels,
         ),
-        // After Kodi's Estuary: teal gradient, black-glass panels, cyan selection.
-        Palette(
-            "jdvrestuary",
-            "JDVR Estuary",
-            ink = Color(0xFF0A2B3C),
-            rail = Color(0xFF041722).copy(alpha = 0.96f),
-            panel = Color.Black.copy(alpha = 0.32f),
-            panel2 = Color(0xFF16485F),
-            line = Color(0xFF2A6580),
-            text = Color.White,
-            muted = Color(0xFFB7CAD4),
-            focus = Color(0xFF12A0C7),
-            focusFill = Color(0xFF12A0C7),
-            onFocus = Color.White,
-            recording = Color(0xFFFF4A3D),
-            green = Color(0xFF47D16C),
-            sheet = Color(0xFF0B3245),
-            style = UiStyle.Estuary,
-        ),
         // Light, after Emby's Apple TV theme: frosted panels on a soft wash, slate tiles, white focus.
         Palette(
             "ode",
@@ -472,7 +450,11 @@ val Palettes =
         ),
     )
 
-fun paletteFor(key: String?): Palette = Palettes.firstOrNull { it.key == key } ?: Palettes.first()
+fun paletteFor(key: String?): Palette {
+    // JDVR Estuary (removed 2026-12): its own Home broke the app's menu; the plain Estuary stays.
+    val k = if (key == "jdvrestuary") "estuary" else key
+    return Palettes.firstOrNull { it.key == k } ?: Palettes.first()
+}
 
 /** The theme as shown: Gemstone takes its focus colours from the chosen gem. */
 fun paletteFor(
@@ -564,19 +546,6 @@ fun Modifier.screenBackground(): Modifier =
             drawRect(Brush.radialGradient(listOf(Color(0x73967AAA), Color(0x00967AAA)), center = Offset(size.width * 0.5f, size.height * 0.72f), radius = size.width * 0.38f))
             drawRect(Brush.radialGradient(listOf(Color(0x595A82AA), Color(0x005A82AA)), center = Offset(size.width * 0.77f, size.height * 0.42f), radius = size.width * 0.28f))
             drawRect(Brush.verticalGradient(listOf(Color(0xEB0A1E3E), Color(0xCC0E264A), Color(0x9E282850))))
-            return@drawBehind
-        }
-        if (Jc.Style == UiStyle.Estuary) {
-            // Estuary's teal diagonal, with its faint band of light.
-            drawRect(Brush.linearGradient(listOf(Color(0xFF10425A), Color(0xFF0A2B3C), Color(0xFF051923)), start = Offset.Zero, end = Offset(size.width, size.height)))
-            val band = androidx.compose.ui.graphics.Path().apply {
-                moveTo(size.width * 0.55f, 0f)
-                lineTo(size.width * 0.78f, 0f)
-                lineTo(size.width * 0.58f, size.height)
-                lineTo(size.width * 0.35f, size.height)
-                close()
-            }
-            drawPath(band, Color.White.copy(alpha = 0.035f))
             return@drawBehind
         }
         if (!Jc.Light || !Jc.palette.wash) {
