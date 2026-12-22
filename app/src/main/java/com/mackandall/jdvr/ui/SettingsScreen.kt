@@ -566,11 +566,17 @@ fun SettingsScreen(
             }
             Section("Playback", at("playback"))
             Options(
+                label = "Playback bar",
+                help = "The bar under live TV and recordings: edge to edge, or floating in the middle. Small and Medium keep the main buttons and put the rest (stop, picture in picture, Multiview…) behind ⋯ More; Large keeps them all.",
+                options = listOf(Opt(Prefs.FULL, "Full width"), Opt(Prefs.LARGE, "Large"), Opt(Prefs.MEDIUM, "Medium"), Opt(Prefs.SMALL, "Small")),
+                selected = prefs.playbackBar,
+                modifier = first("playback"),
+            ) { prefs.changePlaybackBar(it) }
+            Options(
                 label = "Subtitles",
                 help = "Closed captions or subtitles when something starts, if it has any. The player's Subtitles button switches them any time.",
                 options = listOf(Opt(Prefs.ON, "On when available"), Opt(Prefs.OFF, "Off")),
                 selected = if (prefs.subtitles == Prefs.ON) Prefs.ON else Prefs.OFF,
-                modifier = first("playback"),
             ) { prefs.changeSubtitles(it) }
             Options(
                 label = "Teletext colours",

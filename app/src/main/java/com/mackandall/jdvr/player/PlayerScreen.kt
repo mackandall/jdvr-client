@@ -175,8 +175,8 @@ internal fun PlayerScreen(
         }
     }
     // The controls tuck away after 8 s untouched.
-    LaunchedEffect(ui.actionsOpen, ui.lastKeyAt, big.pausedAt) {
-        if (!ui.actionsOpen || big.pausedAt != null) return@LaunchedEffect
+    LaunchedEffect(ui.actionsOpen, ui.lastKeyAt, big.pausedAt, TransportMore.open) {
+        if (!ui.actionsOpen || big.pausedAt != null || TransportMore.open) return@LaunchedEffect
         delay(8000)
         ui.actionsOpen = false
     }
@@ -978,7 +978,7 @@ private fun SlimBar(
 ) {
     val sub = listOfNotNull(now?.seasonEpisode, Marks.parse(now?.rawEpisodeTitle, symbols).title).joinToString(" · ")
     Column(
-        modifier.fillMaxWidth().background(Jc.Ink.overlay(0.9f)).padding(horizontal = 36.dp, vertical = 10.dp),
+        modifier.playbackBarFrame().background(Jc.Ink.overlay(0.9f)).padding(horizontal = 36.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1049,7 +1049,7 @@ private fun InfoBar(
     val now = program
     val marks = Marks.parse(now?.rawEpisodeTitle, symbols)
     Column(
-        modifier.fillMaxWidth().background(Jc.Ink.overlay(0.94f)).padding(horizontal = 36.dp, vertical = 22.dp),
+        modifier.playbackBarFrame().background(Jc.Ink.overlay(0.94f)).padding(horizontal = 36.dp, vertical = 22.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         TitleWithFormats(formats, Modifier.fillMaxWidth()) {
@@ -1096,7 +1096,7 @@ private fun InfoBar(
         if (now != null) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 Text(now.start.time(), color = Jc.Muted, fontSize = 14.sp)
-                LiveTimeline(now.start, now.end, watchingAt, bufferFrom, behindMs, Modifier.width(520.dp))
+                LiveTimeline(now.start, now.end, watchingAt, bufferFrom, behindMs, Modifier.weight(1f, fill = false).width(520.dp))
                 Text(now.end.time(), color = Jc.Muted, fontSize = 14.sp)
                 if (recording) Text("● Recording", color = Jc.Recording, fontSize = 14.sp)
             }

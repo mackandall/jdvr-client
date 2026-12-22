@@ -123,7 +123,10 @@ fun TitleWithFormats(
         val avail = if (constraints.hasBoundedWidth) constraints.maxWidth else Int.MAX_VALUE / 2
         val wanted = titleM.sumOf { it.maxIntrinsicWidth(Constraints.Infinity) }
         val showDetail = pillsW > 0 && detailW > 0 && wanted + gap + pillsW + small + detailW <= avail
-        val badgesW = if (pillsW == 0) 0 else pillsW + if (showDetail) small + detailW else 0
+        // A narrow bar (Settings › Playback bar): the title comes first; the pills go when they'd
+        // leave it under 320 dp of what it needs.
+        val showPills = pillsW > 0 && (wanted + gap + pillsW <= avail || avail - gap - pillsW >= minOf(wanted, 320.dp.roundToPx()))
+        val badgesW = if (!showPills) 0 else pillsW + if (showDetail) small + detailW else 0
         val titles = titleM.map { it.measure(Constraints(maxWidth = (avail - if (badgesW > 0) gap + badgesW else 0).coerceAtLeast(0))) }
         val shown = if (showDetail) detail else emptyList()
         val height = (titles + pills + shown).maxOfOrNull { it.height } ?: 0
@@ -132,7 +135,7 @@ fun TitleWithFormats(
             // Everything sits on the line's bottom, like the title row it replaces.
             titles.forEach { it.place(0, height - it.height) }
             var x = width - badgesW
-            pills.forEach {
+            if (showPills) pills.forEach {
                 it.place(x, height - it.height)
                 x += it.width
             }

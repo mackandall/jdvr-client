@@ -220,11 +220,11 @@ fun RecordingPlayerScreen(
         }
     }
     // The controls tuck away after 8 s untouched while playing.
-    LaunchedEffect(controlsOpen, lastKeyAt) {
+    LaunchedEffect(controlsOpen, lastKeyAt, TransportMore.open) {
         if (!controlsOpen) return@LaunchedEffect
         while (true) {
             delay(1000)
-            if (player.isPlaying && System.currentTimeMillis() - lastKeyAt > 8000) {
+            if (player.isPlaying && !TransportMore.open && System.currentTimeMillis() - lastKeyAt > 8000) {
                 controlsOpen = false
                 break
             }
@@ -627,7 +627,7 @@ private fun RecordingBar(
     below: @Composable () -> Unit,
 ) {
     Column(
-        modifier.fillMaxWidth().background(Jc.Ink.overlay(0.94f)).padding(horizontal = 36.dp, vertical = 22.dp),
+        modifier.playbackBarFrame().background(Jc.Ink.overlay(0.94f)).padding(horizontal = 36.dp, vertical = 22.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         TitleWithFormats(formats, Modifier.fillMaxWidth()) {

@@ -208,6 +208,13 @@ class Prefs(
                 else -> 1f
             }
 
+    /**
+     * The bar under live TV and recordings: "full" (edge to edge) or floating in the middle at
+     * "small", "medium" or "large"; the smaller ones keep the main buttons and put the rest behind ⋯.
+     */
+    var playbackBar by mutableStateOf(p.getString("playbackBar", FULL) ?: FULL)
+        private set
+
     /** Commercials in recordings: "ask" (a Skip prompt), "auto" or "off". */
     var commercialSkip by mutableStateOf(p.getString("commercialSkip", ASK) ?: ASK)
         private set
@@ -1146,6 +1153,11 @@ class Prefs(
     fun changePictureBorder(v: String) {
         pictureBorder = v
         p.edit().putString("pictureBorder", v).apply()
+    }
+
+    fun changePlaybackBar(v: String) {
+        playbackBar = v
+        p.edit().putString("playbackBar", v).apply()
     }
 
     fun changePanelLayout(v: String) {
