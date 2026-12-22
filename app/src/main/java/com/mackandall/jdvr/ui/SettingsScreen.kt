@@ -417,12 +417,6 @@ fun SettingsScreen(
                 selected = if (prefs.programActions == Prefs.FLOATING) Prefs.FLOATING else Prefs.DOCKED,
             ) { prefs.changeProgramActions(it) }
             Options(
-                label = "Programme panel",
-                help = "How a programme's panel is laid out (the guide, search and live TV's info). Picture on top: its picture above the titles, as tall as the buttons leave room for. Picture beside: the picture with the channel, time and description beside one column of buttons.",
-                options = listOf(Opt(Prefs.CLASSIC, "Titles and buttons"), Opt(Prefs.TOP, "Picture on top"), Opt(Prefs.SIDE, "Picture beside")),
-                selected = prefs.panelLayout,
-            ) { prefs.changePanelLayout(it) }
-            Options(
                 label = "Background art",
                 help = "Rest on a programme and its picture fades in behind the guide, which turns see-through. Off keeps the plain dark guide.",
                 options = listOf(Opt(0, "Off")) + (2..5).map { Opt(it, "After $it s") },
@@ -728,6 +722,12 @@ fun SettingsScreen(
                 options = listOf(Opt(Prefs.OFF, "Off"), Opt(Prefs.LIGHT, "Light"), Opt(Prefs.MEDIUM, "Medium"), Opt(Prefs.STRONG, "Strong")),
                 selected = prefs.seeThrough,
             ) { prefs.changeSeeThrough(it) }
+            Options(
+                label = "Programme panel",
+                help = "How a programme's panel is laid out (the guide, search and live TV's info). Picture on top: its picture above the titles, as tall as the buttons leave room for. Picture beside: the picture with the channel, time and description beside one column of buttons.",
+                options = listOf(Opt(Prefs.CLASSIC, "Titles and buttons"), Opt(Prefs.TOP, "Picture on top"), Opt(Prefs.SIDE, "Picture beside")),
+                selected = prefs.panelLayout,
+            ) { prefs.changePanelLayout(it) }
             Section("Server", at("server"))
             Choice(
                 label = "Server",
