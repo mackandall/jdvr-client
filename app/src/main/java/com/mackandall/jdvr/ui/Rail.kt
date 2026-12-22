@@ -484,7 +484,15 @@ private fun RailItem(
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(if (npvr) 3.dp else 12.dp)),
         colors =
             ClickableSurfaceDefaults.colors(
-                containerColor = if (selected) Jc.Panel2 else Jc.Rail,
+                // Glass: the entries are clear on the see-through menu (the current one faint glass).
+                containerColor =
+                    if (Jc.Glass) {
+                        if (selected) Color.White.copy(alpha = 0.08f) else Color.Transparent
+                    } else if (selected) {
+                        Jc.Panel2
+                    } else {
+                        Jc.Rail
+                    },
                 focusedContainerColor = if (npvr) Color(0xFF282828) else if (Jc.Glass) Color.Transparent else Jc.FocusFill,
                 contentColor = if (selected) Jc.Text else Jc.Muted,
                 focusedContentColor = if (npvr) Color.White else Jc.Text,

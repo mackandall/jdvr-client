@@ -310,7 +310,8 @@ val Palettes =
             "gemstone",
             "SageTV Gemstone",
             ink = Color(0xFF0B0C0F),
-            rail = Color(0xFF101115),
+            // Glass menu: a little darker than the panels, so its entries stay easy to read over posters.
+            rail = Color(0xFF0A0B0E).copy(alpha = 0.86f),
             panel = Color(0xFF0E0F13).copy(alpha = 0.62f),
             panel2 = Color(0xFF1C1F26),
             line = Color(0xFF2C3038),
