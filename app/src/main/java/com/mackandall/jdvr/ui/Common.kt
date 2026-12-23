@@ -167,6 +167,8 @@ fun Button(
                 focusedContainerColor =
                     if (chan) {
                         Color(0xFFE4D9FF)
+                    } else if (gem && Jc.Frost) {
+                        FrostBase
                     } else if (gem) {
                         // A dark base under the glass: whatever is behind doesn't read through.
                         Color(0xFF0B0C0F).copy(alpha = 0.8f)
@@ -184,7 +186,7 @@ fun Button(
                     } else if (chan) {
                         ChannelsInk
                     } else if (gem) {
-                        Jc.Text
+                        if (Jc.Frost) Jc.Ink else Jc.Text
                     } else if (primary && !Jc.Light) {
                         Jc.OnFocus
                     } else {
@@ -242,9 +244,26 @@ fun Modifier.sageGloss(): Modifier =
         )
     }
 
-/** A glass theme's selection: the accent as tinted glass, lighter in its top half with a sharp step halfway. */
-fun Modifier.glassGloss(): Modifier =
+/** Frosted white's solid selection, under its gloss. */
+val FrostBase = Color(0xFFEDEFF2)
+
+/**
+ * A glass theme's selection: the accent as tinted glass, lighter in its top half with a sharp step halfway.
+ * Frosted white ([solid]): opaque white, with the same step, for dark text.
+ */
+fun Modifier.glassGloss(solid: Boolean = Jc.Frost): Modifier =
     drawBehind {
+        if (solid) {
+            drawRect(
+                androidx.compose.ui.graphics.Brush.verticalGradient(
+                    0f to Color(0xFFFFFFFF),
+                    0.49f to Color(0xFFF1F2F4),
+                    0.51f to Color(0xFFDCDFE3),
+                    1f to Color(0xFFE9EBEE),
+                ),
+            )
+            return@drawBehind
+        }
         val c = Jc.Focus
         val top = androidx.compose.ui.graphics.lerp(c, Color.White, 0.25f)
         val low = androidx.compose.ui.graphics.lerp(c, Color.Black, 0.3f)

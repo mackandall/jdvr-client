@@ -68,6 +68,9 @@ data class Palette(
     // Glass selection: focus is the accent as tinted glass, lighter in its top half (SageTV's curve),
     // with an outline; panels and idle buttons let the picture behind show. A template for dark themes.
     val glass: Boolean = false,
+    // Glass with a solid selection: the focused button or menu entry is frosted white with dark text
+    // (Gemstone's Frosted white); guide cells keep the see-through glass.
+    val frost: Boolean = false,
     // SageTV's themes change more than colours: Home becomes their main menu ([UiStyle]).
     val style: UiStyle = UiStyle.Standard,
     // Screen titles, when not the text colour (NextPVR's yellow).
@@ -105,6 +108,8 @@ data class Gem(
     val key: String,
     val name: String,
     val color: Color,
+    // Frosted white: the selection turns solid, with dark text ([Palette.frost]).
+    val frost: Boolean = false,
 )
 
 val Gems =
@@ -115,6 +120,9 @@ val Gems =
         Gem("ruby", "Ruby", Color(0xFFFF5C7A)),
         Gem("amethyst", "Amethyst", Color(0xFFB993FF)),
         Gem("topaz", "Topaz", Color(0xFFFFB648)),
+        // Black and white: white glass, or a frosted white selection with dark text.
+        Gem("white", "White glass", Color(0xFFFFFFFF)),
+        Gem("frost", "Frosted white", Color(0xFFFFFFFF), frost = true),
     )
 
 fun gemFor(key: String?): Gem = Gems.firstOrNull { it.key == key } ?: Gems.first()
@@ -470,8 +478,9 @@ fun paletteFor(
 ): Palette {
     val p = paletteFor(key)
     if (p.style != UiStyle.Gem) return p
-    val c = gemFor(gem).color
-    return p.copy(focus = c, focusFill = c.copy(alpha = 0.2f))
+    val g = gemFor(gem)
+    val c = g.color
+    return p.copy(focus = c, focusFill = c.copy(alpha = 0.2f), frost = g.frost)
 }
 
 /** The app's colours, from the current theme (Settings › Appearance); screens follow a change at once. */
@@ -500,6 +509,7 @@ object Jc {
     val Style get() = palette.style
     val Title get() = palette.title ?: palette.text
     val Glass get() = palette.glass
+    val Frost get() = palette.glass && palette.frost
 
     // The app's name in Home's header and the menu.
     val Brand get() = palette.title ?: palette.focus

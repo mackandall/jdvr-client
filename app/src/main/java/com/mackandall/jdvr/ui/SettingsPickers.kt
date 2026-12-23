@@ -353,7 +353,10 @@ private fun ThemeCard(
                                 focusedBorder = Border(BorderStroke(2.dp, Jc.Text)),
                             ),
                         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.25f),
-                    ) {}
+                    ) {
+                        // Frosted white: a dark dot, for its dark text on white (White glass is plain white).
+                        if (g.frost) Box(Modifier.fillMaxSize().padding(5.dp).background(Jc.Ink, CircleShape))
+                    }
                 }
             }
         }
