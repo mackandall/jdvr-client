@@ -1565,9 +1565,9 @@ private fun ProgramCell(
             else -> guidePanel()
         }
     val npvrFocus = if (extras.realRecording(program)) Color(0xFFD60E00) else Jc.Green
-    // Dark type on the green, white on red and everywhere else.
-    val darkType = (npvr && cellFocused && !extras.realRecording(program)) || (chan && cellFocused)
-    val darkInk = if (chan) ChannelsInk else NextPvrInk
+    // Dark type on the green, white on red and everywhere else (Frosted white: dark on its white, as its buttons).
+    val darkType = (npvr && cellFocused && !extras.realRecording(program)) || (chan && cellFocused) || (Jc.Frost && cellFocused)
+    val darkInk = if (chan) ChannelsInk else if (Jc.Frost) Jc.Ink else NextPvrInk
     val titleColor = if (darkType) darkInk else Jc.Text
     val subColor =
         if (darkType) {
@@ -1631,7 +1631,7 @@ private fun ProgramCell(
             val inset = (width - 4.dp) * (s.shiftMinutes.toFloat() / minutes).coerceIn(0f, 0.95f)
             Box(Modifier.align(Alignment.BottomStart).padding(start = inset, bottom = 2.dp).fillMaxWidth().height(3.dp).background(Jc.Amber.copy(alpha = 0.85f), RoundedCornerShape(2.dp)))
         }
-        Column((if (sage && cellFocused) Modifier.sageGloss() else if (Jc.Glass && cellFocused) Modifier.glassGloss(solid = false) else Modifier).fillMaxSize().padding(horizontal = pad, vertical = if (compact || medium) 2.dp else 5.dp), verticalArrangement = Arrangement.Center) {
+        Column((if (sage && cellFocused) Modifier.sageGloss() else if (Jc.Glass && cellFocused) Modifier.glassGloss() else Modifier).fillMaxSize().padding(horizontal = pad, vertical = if (compact || medium) 2.dp else 5.dp), verticalArrangement = Arrangement.Center) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 // Red for a recording, two dots when a series records it; faint for a live TV buffer
                 // (only kept if someone presses Record).
