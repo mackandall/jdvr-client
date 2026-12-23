@@ -588,6 +588,7 @@ private fun Badges(e: EpisodeEntry) {
     movingFor(e.id.toString())?.let { MovingTag(it) }
     cuttingFor(e.id.toString())?.let { CuttingTag(it) }
     e.commercials?.let { commercialColor(e.commercialState).let { (color, dark) -> Tag("✂ $it".trimEnd(), color, dark) } }
+    CaptionPill(e.id.toString())
     if (e.recording) Tag("● Recording", Jc.Recording)
     if (e.archived) Tag("Archive", Jc.Panel2)
     if (e.library) Tag("Library", Jc.Panel2)

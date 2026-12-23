@@ -228,6 +228,7 @@ fun DetailsPage(
                             // Live folder or archive (JellyDVR Space); NextPVR has one place, so nothing to say.
                             det.location?.takeUnless { Jdvr.isNextPvr }?.let { Info("Stored", it, storage?.takeIf { s -> s.onRecordingDrive && s.sortMode == "active" }?.movesTo?.let { to -> "→ moves to $to" }) }
                             commercials?.let { Info("Commercials", it.words) }
+                            CaptionPill(itemId.toString(), large = true, words = true)
                         }
                     }
 
@@ -501,6 +502,7 @@ private fun EmbuaryDetails(
                             det.video?.let { EmbuaryChip(it) }
                             det.audio.firstOrNull()?.let { EmbuaryChip(it) }
                             commercials?.let { EmbuaryChip(it.words) }
+                            CaptionPill(det.item.id.toString(), large = true, words = true)
                             det.recordedAt?.let { EmbuaryChip("Recorded " + it.format(DateTimeFormatter.ofPattern("MM/dd"))) }
                             det.location?.let { EmbuaryChip(it) }
                             det.file?.let { EmbuaryChip(it) }

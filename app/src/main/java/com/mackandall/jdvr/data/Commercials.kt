@@ -143,7 +143,50 @@ data class CommercialBadge(
 @Serializable
 private data class CommercialBadges(
     @SerialName("Items") val items: Map<String, CommercialBadge> = emptyMap(),
+    @SerialName("Captions") val captions: Map<String, CaptionBadge>? = null,
 )
+
+/**
+ * The AI captions badge of an item (the plugin's Whisper captions; broadcast captions get
+ * none): "writing" (Percent), "waiting", "done" or "failed"; a show or season while one of its
+ * episodes writes or waits (Done of Total).
+ */
+@Serializable
+data class CaptionBadge(
+    @SerialName("State") val state: String = "",
+    @SerialName("Percent") val percent: Int? = null,
+    @SerialName("Message") val message: String? = null,
+    @SerialName("Done") val done: Int? = null,
+    @SerialName("Total") val total: Int? = null,
+) {
+    val busy: Boolean get() = state == "writing" || state == "waiting"
+}
+
+/**
+ * Caption badges by plain item id, kept up by every badge request (they come in the same
+ * answer as the commercials'), so the screens that show the scissors show these beside them
+ * without asking again.
+ */
+object CaptionBadges {
+    val map = androidx.compose.runtime.mutableStateMapOf<String, CaptionBadge>()
+
+    fun of(id: String): CaptionBadge? = map[id.plainId()]
+
+    /** The answer for [ids]: those not in it have no badge (any more). */
+    fun update(ids: List<String>, got: Map<String, CaptionBadge>?) {
+        if (got == null) return // an older plugin: says nothing about captions
+        val byId = got.mapKeys { it.key.plainId() }
+        ids.forEach { id ->
+            val key = id.plainId()
+            val badge = byId[key]
+            if (badge != null) {
+                if (map[key] != badge) map[key] = badge
+            } else if (key in map) {
+                map.remove(key)
+            }
+        }
+    }
+}
 
 @Serializable
 data class CommercialStatus(
@@ -269,8 +312,9 @@ class ComskipPlugin(
         ids
             .chunked(250)
             .flatMap { chunk ->
-                server
-                    .call<CommercialBadges>(HttpMethod.GET, "/ComskipSegments/Badges", mapOf("ids" to chunk.joinToString(",") { it.plain() }))
+                val answer = server.call<CommercialBadges>(HttpMethod.GET, "/ComskipSegments/Badges", mapOf("ids" to chunk.joinToString(",") { it.plain() }))
+                answer?.let { CaptionBadges.update(chunk.map { id -> id.plain() }, it.captions) }
+                answer
                     ?.items
                     .orEmpty()
                     .entries

@@ -501,6 +501,7 @@ internal fun BannerShows(
                                 Row(Modifier.align(Alignment.TopEnd).padding(10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     if (c.recordingCount > 0) Pill("● Recording", Jc.Recording)
                                     badges[c.id.plainId()]?.let { b -> commercialColor(b.state, b.failed == true).let { (color, dark) -> Pill(b.text, color, dark) } }
+                                    CaptionPill(c.id, large = true)
                                     if (c.partialCount > 0) Pill(if (c.count == 1) "Partial" else "${c.partialCount} partial", Jc.Amber, dark = true)
                                 }
                             }
