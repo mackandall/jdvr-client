@@ -335,7 +335,8 @@ private fun ThemeCard(
         }
         Text(p.name, color = if (focused) Jc.Text else Jc.Muted, fontSize = 12.sp, fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (gemSwatches != null) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            // Wraps: the card fits five, so the two whites go on a second line.
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Gems.forEach { g ->
                     var on by remember { mutableStateOf(false) }
                     Surface(
