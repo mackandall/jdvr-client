@@ -495,7 +495,7 @@ private fun RailItem(
                     },
                 focusedContainerColor = if (npvr) Color(0xFF282828) else if (Jc.Frost) FrostBase else if (Jc.Glass) Color.Transparent else Jc.FocusFill,
                 contentColor = if (selected) Jc.Text else Jc.Muted,
-                focusedContentColor = if (npvr) Color.White else if (Jc.Frost) Jc.Ink else Jc.Text,
+                focusedContentColor = if (npvr) Color.White else if (Jc.Frost) FrostInk else Jc.Text,
             ),
         border = ClickableSurfaceDefaults.border(focusedBorder = if (npvr) Border.None else Border(BorderStroke(2.dp, Jc.Focus))),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.03f),
@@ -523,7 +523,7 @@ private fun RailItem(
                         iconSet!!,
                         base,
                         if (focused) {
-                            (if (npvr) Color.White else if (Jc.Frost) Jc.Ink else Jc.Focus)
+                            (if (npvr) Color.White else if (Jc.Frost) FrostInk else Jc.Focus)
                         } else if (selected) {
                             Jc.Text
                         } else {
@@ -539,7 +539,7 @@ private fun RailItem(
                 Box(Modifier.width(10.dp))
             }
             Text(label, fontSize = if (small) 15.sp else 17.sp, maxLines = 1, modifier = Modifier.weight(1f))
-            trailing?.invoke(if (focused && Jc.Frost) Jc.Ink else if (focused || selected) Jc.Text else Jc.Muted)
+            trailing?.invoke(if (focused && Jc.Frost) FrostInk else if (focused || selected) Jc.Text else Jc.Muted)
         }
     }
 }

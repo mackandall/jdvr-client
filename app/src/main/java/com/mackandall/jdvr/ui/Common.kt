@@ -186,7 +186,7 @@ fun Button(
                     } else if (chan) {
                         ChannelsInk
                     } else if (gem) {
-                        if (Jc.Frost) Jc.Ink else Jc.Text
+                        if (Jc.Frost) FrostInk else Jc.Text
                     } else if (primary && !Jc.Light) {
                         Jc.OnFocus
                     } else {
@@ -244,16 +244,23 @@ fun Modifier.sageGloss(): Modifier =
         )
     }
 
-/** Frosted white's solid selection, under its gloss. */
-val FrostBase = Color(0xFFEDEFF2)
+/** A frosted selection's solid colour, under its gloss: white, or a pale tint of the gem. */
+val FrostBase: Color
+    get() = if (Jc.Focus == Color.White) Color(0xFFEDEFF2) else androidx.compose.ui.graphics.lerp(Jc.Focus, Color.White, 0.58f)
+
+/** Type on a frosted selection: the theme's ink on white, a deep shade of the gem on a tint. */
+val FrostInk: Color get() = frostInk(Jc.Focus)
+
+fun frostInk(gem: Color): Color = if (gem == Color.White) Jc.Ink else androidx.compose.ui.graphics.lerp(gem, Color.Black, 0.82f)
 
 /**
  * A glass theme's selection: the accent as tinted glass, lighter in its top half with a sharp step halfway.
- * Frosted white ([solid]): opaque white, with the same step, for dark text.
+ * Frosted ([solid]): opaque white or a pale tint of the gem, with the same step, for dark text.
  */
 fun Modifier.glassGloss(solid: Boolean = Jc.Frost): Modifier =
     drawBehind {
-        if (solid) {
+        val c = Jc.Focus
+        if (solid && c == Color.White) {
             drawRect(
                 androidx.compose.ui.graphics.Brush.verticalGradient(
                     0f to Color(0xFFFFFFFF),
@@ -264,7 +271,19 @@ fun Modifier.glassGloss(solid: Boolean = Jc.Frost): Modifier =
             )
             return@drawBehind
         }
-        val c = Jc.Focus
+        if (solid) {
+            // A frosted gem: the same step, in pale tints of the gem.
+            val tint = { t: Float -> androidx.compose.ui.graphics.lerp(c, Color.White, t) }
+            drawRect(
+                androidx.compose.ui.graphics.Brush.verticalGradient(
+                    0f to tint(0.72f),
+                    0.49f to tint(0.58f),
+                    0.51f to tint(0.40f),
+                    1f to tint(0.50f),
+                ),
+            )
+            return@drawBehind
+        }
         val top = androidx.compose.ui.graphics.lerp(c, Color.White, 0.25f)
         val low = androidx.compose.ui.graphics.lerp(c, Color.Black, 0.3f)
         drawRect(

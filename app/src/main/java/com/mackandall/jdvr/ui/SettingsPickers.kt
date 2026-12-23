@@ -335,7 +335,7 @@ private fun ThemeCard(
         }
         Text(p.name, color = if (focused) Jc.Text else Jc.Muted, fontSize = 12.sp, fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (gemSwatches != null) {
-            // Wraps: the card fits five, so the two whites go on a second line.
+            // Wraps: the card fits five a line (glass gems, the two whites, then the frosted gems).
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Gems.forEach { g ->
                     var on by remember { mutableStateOf(false) }
@@ -355,8 +355,8 @@ private fun ThemeCard(
                             ),
                         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.25f),
                     ) {
-                        // Frosted white: a dark dot, for its dark text on white (White glass is plain white).
-                        if (g.frost) Box(Modifier.fillMaxSize().padding(5.dp).background(Jc.Ink, CircleShape))
+                        // Frosted: a dark dot, for the dark text on its solid selection (the glass gems are plain).
+                        if (g.frost) Box(Modifier.fillMaxSize().padding(5.dp).background(frostInk(g.color), CircleShape))
                     }
                 }
             }

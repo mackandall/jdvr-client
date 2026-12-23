@@ -1567,7 +1567,7 @@ private fun ProgramCell(
     val npvrFocus = if (extras.realRecording(program)) Color(0xFFD60E00) else Jc.Green
     // Dark type on the green, white on red and everywhere else (Frosted white: dark on its white, as its buttons).
     val darkType = (npvr && cellFocused && !extras.realRecording(program)) || (chan && cellFocused) || (Jc.Frost && cellFocused)
-    val darkInk = if (chan) ChannelsInk else if (Jc.Frost) Jc.Ink else NextPvrInk
+    val darkInk = if (chan) ChannelsInk else if (Jc.Frost) FrostInk else NextPvrInk
     val titleColor = if (darkType) darkInk else Jc.Text
     val subColor =
         if (darkType) {

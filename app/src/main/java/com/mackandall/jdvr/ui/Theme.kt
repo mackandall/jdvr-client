@@ -123,6 +123,12 @@ val Gems =
         // Black and white: white glass, or a frosted white selection with dark text.
         Gem("white", "White glass", Color(0xFFFFFFFF)),
         Gem("frost", "Frosted white", Color(0xFFFFFFFF), frost = true),
+        // Frosted gems: Frosted white's solid selection, in a pale tint of the gem with dark gem-coloured text.
+        Gem("frostsapphire", "Frosted sapphire", Color(0xFF5AA9FF), frost = true),
+        Gem("frostemerald", "Frosted emerald", Color(0xFF3DDC97), frost = true),
+        Gem("frostruby", "Frosted ruby", Color(0xFFFF5C7A), frost = true),
+        Gem("frostamethyst", "Frosted amethyst", Color(0xFFB993FF), frost = true),
+        Gem("frosttopaz", "Frosted topaz", Color(0xFFFFB648), frost = true),
     )
 
 fun gemFor(key: String?): Gem = Gems.firstOrNull { it.key == key } ?: Gems.first()
