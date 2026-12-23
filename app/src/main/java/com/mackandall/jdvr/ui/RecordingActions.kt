@@ -11,6 +11,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.tv.material3.Text
+import com.mackandall.jdvr.data.CaptionStatus
 import com.mackandall.jdvr.data.Jdvr
 import com.mackandall.jdvr.data.attempt
 import com.mackandall.jdvr.data.attemptResult
@@ -136,6 +137,17 @@ fun RecordingActions(
     val edit = editPermission()
     val editTools = tools && edit != null && rights.edit
     LaunchedEffect(itemId, startCheck, editTools) { if (editTools) start = Answers.get(ItemAsk.programStart(itemId)) }
+    // AI captions (Whisper, in the Comskip plugin): Write captions, or how far it's got.
+    var captions by remember(itemId) { mutableStateOf<CaptionStatus?>(null) }
+    var captionsCheck by remember(itemId) { mutableIntStateOf(0) }
+    LaunchedEffect(itemId, captionsCheck, editTools, edit?.aiCaptions) {
+        if (!editTools || edit?.aiCaptions != true) return@LaunchedEffect
+        captions = attempt { Jdvr.backend.captionStatus(itemId) }
+        while (captions?.state == "running" || captions?.state == "queued") {
+            delay(5000)
+            captions = attempt { Jdvr.backend.captionStatus(itemId) } ?: break
+        }
+    }
     LaunchedEffect(itemId, archiveCheck, rights.archive) {
         if (!manage || !rights.archive) return@LaunchedEffect
         archive = Answers.get(ItemAsk.archive(itemId))
@@ -323,6 +335,28 @@ fun RecordingActions(
                     onNote(attempt { Jdvr.backend.fixAudioFormat(itemId)?.message } ?: "Couldn't fix it: something may already be working on it.")
                     MoveWatcher.kick()
                 }
+            }
+        }
+    }
+    // One button whose label follows the state, so focus stays on it as it changes. Hidden for a
+    // recording already known to have its own captions, unless it was just pressed here.
+    val cc = captions
+    var captionsPressed by remember(itemId) { mutableStateOf(false) }
+    if (editTools && cut == null && cc != null && cc.installed && (cc.state != "has-captions" || captionsPressed)) {
+        Button(
+            when (cc.state) {
+                "running" -> "Writing captions…" + if (cc.percent > 0) " ${cc.percent}%" else ""
+                "queued" -> "Waiting to write captions"
+                "has-captions" -> "Already has captions"
+                "written" -> "Write captions again"
+                else -> "Write captions"
+            },
+        ) {
+            if (cc.state in setOf("running", "queued", "has-captions")) return@Button
+            captionsPressed = true
+            scope.launch {
+                onNote(attempt { Jdvr.backend.writeCaptions(itemId)?.message } ?: "Couldn't queue it for captions.")
+                captionsCheck++
             }
         }
     }

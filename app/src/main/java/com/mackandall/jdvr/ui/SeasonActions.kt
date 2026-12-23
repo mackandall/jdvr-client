@@ -279,6 +279,19 @@ fun SeasonActions(
                         }
                     }
                 }
+                if (edit != null && rights.edit && edit.aiCaptions) {
+                    // AI captions for the episodes that have none yet (each is checked for its own first).
+                    Button("Write captions (${plural(eps.size, "episode")})", modifier = Modifier.fillMaxWidth()) {
+                        var queued = 0
+                        eachEpisode("Queueing", eps, { e ->
+                            val r = Jdvr.backend.writeCaptions(e.id, redo = false)
+                            if ((r?.count ?: 0) > 0) queued++
+                            r != null
+                        }) { _ ->
+                            if (queued == 0) "Every episode already has captions" else "Queued ${plural(queued, "episode")} for captions"
+                        }
+                    }
+                }
                 if (edit != null && rights.edit) {
                     // Fix audio format: one cut at a time (each waits for the last to finish).
                     Button(

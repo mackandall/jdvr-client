@@ -37,6 +37,18 @@ interface Commercials {
     /** Trim the stray 2.0 / 5.1 audio at the start and end of a recording; admins. */
     suspend fun fixAudioFormat(itemId: UUID): Message?
 
+    /** AI captions (Comskip plugin, Whisper): where a recording's are; editors. Null: not offered here. */
+    suspend fun captionStatus(itemId: UUID): CaptionStatus? = null
+
+    /**
+     * Has Whisper write captions for a recording. [redo]: written again if it already has AI
+     * captions (one recording asked for by name); off for a season's episodes, one call each.
+     */
+    suspend fun writeCaptions(
+        itemId: UUID,
+        redo: Boolean = true,
+    ): CaptionRun? = null
+
     /**
      * Comskip plugin: "Starts here (this recording)" at [seconds]; editors. [keyframe]: [seconds] is
      * a keyframe picked from [keyframes], and a cut starts exactly there.
@@ -173,12 +185,31 @@ data class ProgramStartStatus(
     @SerialName("UndoUntil") val undoUntil: String? = null,
 )
 
+/** A recording's AI captions: none, queued, running, written, has-captions, skipped or failed. */
+@Serializable
+data class CaptionStatus(
+    @SerialName("State") val state: String = "none",
+    @SerialName("Percent") val percent: Int = 0,
+    @SerialName("Message") val message: String = "",
+    @SerialName("Installed") val installed: Boolean = false,
+)
+
+@Serializable
+data class CaptionRun(
+    @SerialName("Ok") val ok: Boolean = false,
+    @SerialName("Message") val message: String = "",
+    // Recordings queued (0: it already had captions).
+    @SerialName("Count") val count: Int = 0,
+)
+
 @Serializable
 data class Editing(
     @SerialName("CanEdit") val canEdit: Boolean = false,
     @SerialName("ProgramStartTrims") val programStartTrims: Boolean = false,
     @SerialName("KeepOriginal") val keepOriginal: Boolean = false,
     @SerialName("UndoDays") val undoDays: Int = 0,
+    // Whisper is installed on the server: the menus offer Write captions.
+    @SerialName("AiCaptions") val aiCaptions: Boolean = false,
 ) {
     /** How a trim can be taken back, for the confirmations. */
     val undoNote: String
@@ -252,6 +283,13 @@ class ComskipPlugin(
     override suspend fun removeCommercials(itemId: UUID): Cleared? = server.call(HttpMethod.POST, "/ComskipSegments/Clear/$itemId", mapOf("keep" to true))
 
     override suspend fun fixAudioFormat(itemId: UUID): Message? = server.call(HttpMethod.POST, "/ComskipSegments/AudioTrim/Apply/$itemId")
+
+    override suspend fun captionStatus(itemId: UUID): CaptionStatus? = server.call(HttpMethod.GET, "/ComskipSegments/Captions/Item/$itemId")
+
+    override suspend fun writeCaptions(
+        itemId: UUID,
+        redo: Boolean,
+    ): CaptionRun? = server.call(HttpMethod.POST, "/ComskipSegments/Captions/Run/$itemId", mapOf("redo" to redo))
 
     override suspend fun setProgramStart(
         itemId: UUID,
