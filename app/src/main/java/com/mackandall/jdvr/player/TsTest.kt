@@ -53,7 +53,7 @@ fun TsTestScreen(
         remember(url) {
             ExoPlayer
                 .Builder(context)
-                .setMediaSourceFactory(DefaultMediaSourceFactory(OkHttpDataSource.Factory(Jdvr.http), broadcastExtractors(8 * 1024 * 1024)))
+                .setMediaSourceFactory(DefaultMediaSourceFactory(OkHttpDataSource.Factory(Jdvr.http), broadcastExtractors(8 * 1024 * 1024, recording = true)))
                 .build()
                 .apply {
                     trackSelectionParameters =
@@ -61,6 +61,7 @@ fun TsTestScreen(
                             .buildUpon()
                             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
                             .setPreferredTextLanguage("en")
+                            .setSelectUndeterminedTextLanguage(true) // CC1 carries no language
                             .build()
                     volume = 0f
                     setMediaItem(MediaItem.fromUri(url))

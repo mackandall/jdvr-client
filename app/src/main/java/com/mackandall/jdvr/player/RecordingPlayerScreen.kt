@@ -599,7 +599,7 @@ private fun recordingPlayer(
     context: android.content.Context,
     paused: Boolean,
 ): ExoPlayer {
-    val extractors = broadcastExtractors(8 * 1024 * 1024)
+    val extractors = broadcastExtractors(8 * 1024 * 1024, recording = true)
     return ExoPlayer
         .Builder(context, renderersFactory(context))
         .setLoadControl(bufferControl())
