@@ -9,6 +9,14 @@
     "imageUrl": "https://raw.githubusercontent.com/mackandall/jellyfin-plugin-comskip-segments/main/icon.png",
     "versions": [
       {
+        "version": "1.5.0.0",
+        "changelog": "AI captions: a setting to leave commercials out of captions; broadcast captions copied out of MKV/MP4 files to a subtitle file; a background check finds recordings that already have captions (light CC badge); show and season posters get a captions badge once settled.",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/mackandall/jellyfin-plugin-comskip-segments/releases/download/v1.5.0.0/jellyfin-plugin-comskip-segments_1.5.0.0.zip",
+        "checksum": "b0452a5763272ce020031f4f319221c8",
+        "timestamp": "2026-12-24T08:09:52.0000000Z"
+      },
+      {
         "version": "1.4.1.0",
         "changelog": "Comskip no longer crashes on HEVC recordings with closed captions (fixed Comskip build, replaced automatically); Mark speaker changes for AI captions (dialogue dashes, on by default).",
         "targetAbi": "12.0.0.0",
@@ -220,6 +228,14 @@
     "imageUrl": "https://raw.githubusercontent.com/mackandall/jellyfin-plugin-episode-history/main/icon.png",
     "versions": [
       {
+        "version": "1.2.0.0",
+        "changelog": "Find missing episodes (show and season menus): compares TVmaze's episode list with your library, shows which missing ones are in the guide, records them, and can keep watching the guide for the rest (alerts through JellyDVR Schedule). Also: Forget this episode/show from the ⋮ menu, guide Back returns to where you were, faster guide sweeps.",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/mackandall/jellyfin-plugin-episode-history/releases/download/v1.2.0.0/jellyfin-plugin-episode-history_1.2.0.0.zip",
+        "checksum": "0db452246d39cbaa7cb25d59c33cf16c",
+        "timestamp": "2026-12-24T08:09:58.0000000Z"
+      },
+      {
         "version": "1.1.3.0",
         "changelog": "Reports failed and short recordings to JellyDVR Schedule's alerts (needs Schedule 1.1.1.0). Live TV buffers are never recorded again; a stale stall warning clears when a recording is made again; faster programme lookups; the Recordings page only redraws cards that changed.",
         "targetAbi": "12.0.0.0",
@@ -270,6 +286,14 @@
     "category": "Live TV",
     "imageUrl": "https://raw.githubusercontent.com/mackandall/jellyfin-plugin-jellydvr-guides/main/icon.png",
     "versions": [
+      {
+        "version": "1.3.0.0",
+        "changelog": "Schedules Direct guides: a tuner channel the lineup lacks takes its guide from the station with that number in another lineup on your account, or from a setting line (a station id, or another guide source's channel). Also: episode numbers from TVmaze where the guide has none; episode ids made for guides without them.",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/mackandall/jellyfin-plugin-jellydvr-guides/releases/download/v1.3.0.0/jellyfin-plugin-jellydvr-guides_1.3.0.0.zip",
+        "checksum": "0d75b28bb93a105ed5bdcfb2474ce46b",
+        "timestamp": "2026-12-24T08:10:03.0000000Z"
+      },
       {
         "version": "1.2.0.0",
         "changelog": "Schedules Direct: shows without episode numbers (news, talk, sports magazines) count as series, so Jellyfin offers Record series for them. New per-source setting, on by default; they get a stand-in episode 0.",
@@ -372,6 +396,14 @@
     "category": "Live TV",
     "imageUrl": "https://raw.githubusercontent.com/mackandall/jellyfin-plugin-jellydvr-schedule/main/icon.png",
     "versions": [
+      {
+        "version": "1.3.0.0",
+        "changelog": "Alerts: new Missing episode found alert, from Episode History's keep-watching list (recording it, or no free tuner).",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/mackandall/jellyfin-plugin-jellydvr-schedule/releases/download/v1.3.0.0/jellyfin-plugin-jellydvr-schedule_1.3.0.0.zip",
+        "checksum": "f6a962d2b31f67442facbcb22e2ac2c3",
+        "timestamp": "2026-12-24T08:10:08.0000000Z"
+      },
       {
         "version": "1.2.4.0",
         "changelog": "Sports overruns: a recording that runs into extra time after a late game now stops once the game is over (setting: Stop early once the game is over, on by default), never before its listed end. Better time-left estimates for college overtime. Guide overrun marks now carry the programme title, and stay while the recording is still in extra time (JDVR 0.4.25 shows them as a red strip). Faster: timers are read without Jellyfin's per-timer programme lookups, favourites Find keeps a light copy of the guide, and Upcoming gives each timer's Jellyfin API id so clients cancel without a 404.",
