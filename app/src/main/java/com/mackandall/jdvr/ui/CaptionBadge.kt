@@ -40,12 +40,17 @@ import kotlinx.coroutines.delay
 /** Violet: the AI captions badge's own colour, apart from the scissors' green, amber, blue and red. */
 val CaptionViolet = Color(0xFF6D28D9)
 private val WaitingLine = Color(0xFF8B7FC7)
+
+// Its own captions (broadcast CC, or a subtitle file): a light "CC" pill, as the classic CC mark.
+private val OwnFill = Color(0xFFECEFF1)
+private val OwnText = Color(0xFF15181D)
 private val WaitingText = Color(0xFFC4B8F5)
 
 /**
  * The AI captions badge of item [id], beside the scissors: a subtitles box whose two lines draw
  * in while captions are written ("42%"), an outline while they wait, "AI" once written, red "!"
- * if they failed. Nothing for an item without (broadcast captions get none). While one writes
+ * if they failed, and a light "CC" once found to have its own captions (broadcast ones or a
+ * subtitle file: no need to write any). Nothing for an item not checked yet. While one writes
  * or waits it asks again every 10 s.
  */
 @Composable
@@ -77,6 +82,7 @@ fun CaptionPillOf(
                 "writing" -> if (summary) "Writing captions · ${badge.done} of ${badge.total}" else "Writing captions… ${badge.percent ?: 0}%"
                 "waiting" -> if (summary) "Captions waiting · ${badge.done} of ${badge.total}" else "Waiting to write captions"
                 "failed" -> "Captions failed"
+                "own" -> if (badge.message.orEmpty().let { "closed captions" in it || "Broadcast" in it }) "Broadcast captions" else "Has captions"
                 else -> "AI captions"
             }
         } else {
@@ -84,12 +90,14 @@ fun CaptionPillOf(
                 "writing" -> if (summary) "${badge.done}/${badge.total}" else "${badge.percent ?: 0}%"
                 "waiting" -> if (summary) "${badge.done}/${badge.total}" else ""
                 "failed" -> "!"
+                "own" -> "CC"
                 else -> "AI"
             }
         }
     val waiting = badge.state == "waiting"
-    val fill = if (badge.state == "failed") Jc.Recording else CaptionViolet
-    val fg = if (waiting) WaitingText else Color.White
+    val own = badge.state == "own"
+    val fill = if (badge.state == "failed") Jc.Recording else if (own) OwnFill else CaptionViolet
+    val fg = if (waiting) WaitingText else if (own) OwnText else Color.White
     val shape = RoundedCornerShape(if (large) 7.dp else 6.dp)
     val glyph: Dp = if (large) 15.dp else 13.dp
     val font: TextUnit = if (large) 13.sp else 12.sp

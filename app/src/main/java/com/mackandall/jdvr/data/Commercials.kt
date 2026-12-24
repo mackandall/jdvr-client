@@ -147,8 +147,9 @@ private data class CommercialBadges(
 )
 
 /**
- * The AI captions badge of an item (the plugin's Whisper captions; broadcast captions get
- * none): "writing" (Percent), "waiting", "done" or "failed"; a show or season while one of its
+ * The captions badge of an item (the plugin's Whisper captions, and items found to have their
+ * own): "writing" (Percent), "waiting", "done", "failed" or "own" (its own captions: broadcast
+ * or a subtitle file, "CC"); a show or season while one of its
  * episodes writes or waits (Done of Total).
  */
 @Serializable
