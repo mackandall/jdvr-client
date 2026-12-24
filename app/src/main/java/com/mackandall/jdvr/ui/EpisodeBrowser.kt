@@ -497,12 +497,12 @@ private fun ListView(
                                 }
                             }
                         }
-                        Button("Info") {
+                        Button("Info", icon = ActionIcon.Details) {
                             returnTo = e.id
                             ListReturn.last[showKey] = e.id
                             onInfo(e)
                         }
-                        onToggleWatched?.let { t -> Button(if (e.played) "Unwatch" else "Watched") { t(e) } }
+                        onToggleWatched?.let { t -> Button(if (e.played) "Unwatch" else "Watched", icon = if (e.played) ActionIcon.Unwatched else ActionIcon.Watched) { t(e) } }
                     }
                 }
                 moreSeasons?.let { m ->
@@ -603,7 +603,7 @@ private fun BadgeLine(e: EpisodeEntry) = FlowRow(horizontalArrangement = Arrange
 private fun Badges(e: EpisodeEntry) {
     movingFor(e.id.toString())?.let { MovingTag(it) }
     cuttingFor(e.id.toString())?.let { CuttingTag(it) }
-    e.commercials?.let { commercialColor(e.commercialState).let { (color, dark) -> Tag("✂ $it".trimEnd(), color, dark) } }
+    e.commercials?.let { CommercialPill(it, e.commercialState, small = true) }
     CaptionPill(e.id.toString())
     if (e.recording) Tag("● Recording", Jc.Recording)
     if (e.archived) Tag("Archive", Jc.Panel2)

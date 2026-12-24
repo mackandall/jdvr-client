@@ -23,6 +23,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -42,6 +43,8 @@ fun badgeText(
     when {
         onAmber -> Jc.OnAmber
         Jc.Light && background.luminance() < 0.4f -> Color.White
+        // A badge the colour of the theme's own text (the white selection colour): dark on it.
+        contrast(Jc.Text, background) < 2f -> if (background.luminance() > 0.4f) Color(0xFF15181D) else Color.White
         else -> Jc.Text
     }
 
@@ -147,6 +150,23 @@ fun Button(
     // (the main button keeps a faint outline so it still stands out).
     val gem = Jc.Glass
     val filled = primary && !gem
+    val container = if (filled) Jc.Focus else Jc.Button
+    // Light: whatever the button, focus turns it white (as Emby's Apple theme does).
+    val focusedContainer =
+        if (chan) {
+            Color(0xFFE4D9FF)
+        } else if (gem && Jc.Frost) {
+            FrostBase
+        } else if (gem) {
+            // A dark base under the glass: whatever is behind doesn't read through.
+            Color(0xFF0B0C0F).copy(alpha = 0.8f)
+        } else if (emb && !primary) {
+            Color.White.copy(alpha = 0.26f)
+        } else if (primary && !Jc.Light) {
+            Jc.Focus
+        } else {
+            Jc.FocusFill
+        }
     Surface(
         onClick = onClick,
         modifier =
@@ -173,28 +193,8 @@ fun Button(
             ),
         colors =
             ClickableSurfaceDefaults.colors(
-                containerColor =
-                    if (filled) {
-                        Jc.Focus
-                    } else {
-                        Jc.Button
-                    },
-                // Light: whatever the button, focus turns it white (as Emby's Apple theme does).
-                focusedContainerColor =
-                    if (chan) {
-                        Color(0xFFE4D9FF)
-                    } else if (gem && Jc.Frost) {
-                        FrostBase
-                    } else if (gem) {
-                        // A dark base under the glass: whatever is behind doesn't read through.
-                        Color(0xFF0B0C0F).copy(alpha = 0.8f)
-                    } else if (emb && !primary) {
-                        Color.White.copy(alpha = 0.26f)
-                    } else if (primary && !Jc.Light) {
-                        Jc.Focus
-                    } else {
-                        Jc.FocusFill
-                    },
+                containerColor = container,
+                focusedContainerColor = focusedContainer,
                 contentColor = if (filled) Jc.OnFocus else Jc.OnButton,
                 focusedContentColor =
                     if (npvr) {
@@ -228,9 +228,18 @@ fun Button(
             androidx.compose.foundation.layout
                 .Box(Modifier.matchParentSize().then(if (sage) Modifier.sageGloss() else if (gem) Modifier.glassGloss() else Modifier.nextPvrGloss()))
         }
+        // The icon in its action's colour; the label's where the button is itself a colour (the main
+        // button, SageTV's and NextPVR's glossy bars).
+        val content = androidx.tv.material3.LocalContentColor.current
+        val iconColor =
+            if (icon == null || filled || (focused && (sage || npvr))) {
+                content
+            } else {
+                iconTint(icon, content, (if (focused) focusedContainer else container).compositeOver(Jc.Sheet.copy(alpha = 1f)))
+            }
         if (iconOnly) {
             androidx.compose.foundation.layout.Box(Modifier.matchParentSize(), contentAlignment = androidx.compose.ui.Alignment.Center) {
-                if (icon != null) ActionGlyph(icon, androidx.tv.material3.LocalContentColor.current, if (compact) 20.dp else 24.dp) else leading?.invoke()
+                if (icon != null) ActionGlyph(icon, iconColor, if (compact) 20.dp else 24.dp) else leading?.invoke()
             }
             if (focused) LabelBubble(label)
         } else {
@@ -241,7 +250,7 @@ fun Button(
                         .spacedBy(10.dp),
                 verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
             ) {
-                if (leading != null) leading() else icon?.let { ActionGlyph(it, androidx.tv.material3.LocalContentColor.current, if (compact) 16.dp else 20.dp) }
+                if (leading != null) leading() else icon?.let { ActionGlyph(it, iconColor, if (compact) 16.dp else 20.dp) }
                 Text(label, fontSize = if (compact) 14.sp else 16.sp)
             }
         }

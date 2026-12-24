@@ -590,7 +590,7 @@ private fun RecordingCardView(
                     // The plain count only when it says something "N new" doesn't: some are watched.
                     if (c.count > 1 && c.unplayedCount != c.count) Badge("${c.count}", Jc.Panel)
                     if (c.unplayedCount > 0 && c.count > 1) Badge("${c.unplayedCount} new", Jc.FocusFill)
-                    commercials?.let { b -> commercialColor(b.state, b.failed == true).let { (color, dark) -> Badge(b.text, color, dark) } }
+                    commercials?.let { b -> CommercialPill(b.label, b.state, b.failed == true) }
                     CaptionPill(c.id)
                     if (c.partialCount > 0) Badge(if (c.count == 1) "Partial${c.partialMinutes?.let { " · $it min" } ?: ""}" else "${c.partialCount} partial", Jc.Amber, dark = true)
                 }

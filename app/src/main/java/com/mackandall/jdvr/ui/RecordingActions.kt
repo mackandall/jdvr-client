@@ -264,11 +264,11 @@ fun RecordingActions(
             }
 
             c?.found == true -> {
-                Button(if (confirmRemove.isArmed) "Press again: remove commercials" else "Remove commercials", modifier = comModifier, icon = ActionIcon.RemoveCommercials) {
+                Button(if (confirmRemove.isArmed) "Press again: clear commercials" else "Clear commercials", modifier = comModifier, icon = ActionIcon.ClearCommercials) {
                     confirmRemove.press {
                         scope.launch {
                             val r = attempt { Jdvr.backend.removeCommercials(itemId) }
-                            onNote(r?.message?.ifEmpty { null } ?: "Couldn't remove them.")
+                            onNote(if (r?.message == "Commercials removed.") "Commercials cleared." else r?.message?.ifEmpty { null } ?: "Couldn't clear them.")
                             CommercialMarks.changed++
                             commercialsCheck++
                         }

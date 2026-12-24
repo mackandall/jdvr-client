@@ -42,6 +42,7 @@ import com.mackandall.jdvr.data.Jdvr
 import com.mackandall.jdvr.data.Prefs
 import com.mackandall.jdvr.data.TunerStatus
 import com.mackandall.jdvr.data.attempt
+import com.mackandall.jdvr.ui.ActionIcon
 import com.mackandall.jdvr.ui.Button
 import com.mackandall.jdvr.ui.Jc
 import com.mackandall.jdvr.ui.overlay
@@ -399,7 +400,7 @@ internal fun BoxScope.PictureMenu(
             onClose()
         }
         Button("Change its channel", modifier = Modifier.fillMaxWidth()) { onChange() }
-        Button("Close the picture", modifier = Modifier.fillMaxWidth()) {
+        Button("Close the picture", icon = ActionIcon.Close, modifier = Modifier.fillMaxWidth()) {
             LivePictures.closeExtra()
             onClose()
         }

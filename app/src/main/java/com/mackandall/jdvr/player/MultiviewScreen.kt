@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.sp
 import androidx.media3.common.util.UnstableApi
 import androidx.tv.material3.Text
 import com.mackandall.jdvr.data.Jdvr
+import com.mackandall.jdvr.ui.ActionIcon
 import com.mackandall.jdvr.ui.Button
 import com.mackandall.jdvr.ui.Jc
 import com.mackandall.jdvr.ui.overlay
@@ -345,6 +346,6 @@ private fun BoxScope.TileMenu(
                 onClose()
             }
         }
-        Button("Close Multiview", modifier = Modifier.fillMaxWidth()) { onExit() }
+        Button("Close Multiview", icon = ActionIcon.Close, modifier = Modifier.fillMaxWidth()) { onExit() }
     }
 }

@@ -458,7 +458,7 @@ internal fun Poster(
 private fun Tag(
     text: String,
     color: androidx.compose.ui.graphics.Color,
-) = Text(text, color = Jc.Text, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.background(color.copy(alpha = 0.92f), RoundedCornerShape(5.dp)).padding(horizontal = 6.dp, vertical = 1.dp))
+) = Text(text, color = badgeText(color), fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.background(color.copy(alpha = 0.92f), RoundedCornerShape(5.dp)).padding(horizontal = 6.dp, vertical = 1.dp))
 
 /** A show: all its episodes in the episode browser (list with details, or tiles by season). */
 @Composable

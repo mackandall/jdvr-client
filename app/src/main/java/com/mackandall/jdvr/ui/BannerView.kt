@@ -500,7 +500,7 @@ internal fun BannerShows(
                             if (tall) {
                                 Row(Modifier.align(Alignment.TopEnd).padding(10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     if (c.recordingCount > 0) Pill("● Recording", Jc.Recording)
-                                    badges[c.id.plainId()]?.let { b -> commercialColor(b.state, b.failed == true).let { (color, dark) -> Pill(b.text, color, dark) } }
+                                    badges[c.id.plainId()]?.let { b -> CommercialPill(b.label, b.state, b.failed == true) }
                                     CaptionPill(c.id, large = true)
                                     if (c.partialCount > 0) Pill(if (c.count == 1) "Partial" else "${c.partialCount} partial", Jc.Amber, dark = true)
                                 }
@@ -1248,7 +1248,7 @@ private fun SeasonBanners(
                                     Row(Modifier.align(Alignment.TopEnd).padding(10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         if (b.recordings.any { it.recording }) Pill("● Recording", Jc.Recording)
                                         val scanned = b.recordings.count { it.commercialState != null && it.commercialState != "scanning" }
-                                        if (scanned > 0) Pill("✂ $scanned/${b.recordings.size} scanned", Jc.Green)
+                                        if (scanned > 0) CommercialPill("$scanned/${b.recordings.size} scanned", "summary")
                                         if (unwatched > 0) Pill(if (b.fromLibrary) "$unwatched unwatched" else "$unwatched new", Jc.FocusFill)
                                     }
                                 }
@@ -1358,9 +1358,9 @@ private fun SeasonPanel(
             note?.let { Text(it, color = Jc.Amber, fontSize = 13.sp, maxLines = 2) }
             if (nextUp != null || (rights.archive && live.isNotEmpty() && !Jdvr.isNextPvr)) {
                 Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    nextUp?.let { e -> Button("Play " + (e.episode?.let { "E$it" } ?: "next"), primary = true) { onPlay(e) } }
+                    nextUp?.let { e -> Button("Play " + (e.episode?.let { "E$it" } ?: "next"), primary = true, icon = ActionIcon.Play) { onPlay(e) } }
                     if (rights.archive && live.isNotEmpty() && !Jdvr.isNextPvr) {
-                        Button("Move to archive…") {
+                        Button("Archive…", icon = ActionIcon.Archive) {
                             scope.launch {
                                 // Where it can go: asked of the first one (they're one show, so the same places).
                                 val choices = attempt { Jdvr.backend.archiveChoices(live.first().id) }
@@ -1577,9 +1577,9 @@ private fun RecordingPanel(
         RecordingPills(e)
         (e.overview ?: more?.overview)?.let { Text(it, color = Jc.Text, fontSize = 13.sp, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button("Play", primary = true) { onPlay(e) }
-            Button(if (e.played) "Unwatch" else "Watched") { onToggleWatched(e) }
-            Button("Info") { onInfo(e) }
+            Button("Play", primary = true, icon = ActionIcon.Play) { onPlay(e) }
+            Button(if (e.played) "Unwatch" else "Watched", icon = if (e.played) ActionIcon.Unwatched else ActionIcon.Watched) { onToggleWatched(e) }
+            Button("Info", icon = ActionIcon.Details) { onInfo(e) }
         }
     }
 }
@@ -1589,7 +1589,7 @@ private fun RecordingPanel(
 private fun ColumnScope.RecordingPills(e: EpisodeEntry) {
     if (e.commercials == null && !e.partial && !e.archived && !e.library) return
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        e.commercials?.let { label -> commercialColor(e.commercialState).let { (color, dark) -> Pill("✂ $label".trimEnd(), color, dark) } }
+        e.commercials?.let { CommercialPill(it, e.commercialState) }
         if (e.partial) Pill("Partial" + (e.partialMinutes?.let { " · $it min" } ?: ""), Jc.Amber, dark = true)
         if (e.archived) Pill("Archive", Jc.Panel2)
         if (e.library) Pill("Library", Jc.Panel2)

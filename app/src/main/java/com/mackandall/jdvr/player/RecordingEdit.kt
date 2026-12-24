@@ -32,6 +32,7 @@ import com.mackandall.jdvr.data.Jdvr
 import com.mackandall.jdvr.data.ProgramStartResult
 import com.mackandall.jdvr.data.ProgramStartStatus
 import com.mackandall.jdvr.data.attempt
+import com.mackandall.jdvr.ui.ActionIcon
 import com.mackandall.jdvr.ui.Button
 import com.mackandall.jdvr.ui.Jc
 import com.mackandall.jdvr.ui.tryFocus
@@ -275,7 +276,7 @@ internal fun EditRow(
     ) {
         val choices = editor.keyChoices
         when {
-            !editor.open -> Button("✂ Edit", modifier = Modifier.focusRequester(editor.editButton)) { editor.openRow() }
+            !editor.open -> Button("Edit", icon = ActionIcon.Cut, modifier = Modifier.focusRequester(editor.editButton)) { editor.openRow() }
             choices != null -> KeyframeChoices(editor, choices, edit.undoNote)
             else -> EditActions(editor, edit)
         }
@@ -320,6 +321,7 @@ private fun EditActions(
 ) {
     val armed = editor.armed
     Button(
+        icon = ActionIcon.ProgramStart,
         modifier = Modifier.focusRequester(editor.first),
         label =
             when {
@@ -334,22 +336,22 @@ private fun EditActions(
             editor.programStart(card = false)
         }
     }
-    Button(if (armed == "card") "Press again: remember this card for this channel's recordings" else "Remember card (all recordings)") {
+    Button(if (armed == "card") "Press again: remember this card for this channel's recordings" else "Remember card (all recordings)", icon = ActionIcon.ProgramStart) {
         if (editor.pressed("card")) editor.programStart(card = true)
     }
     val ps = editor.startStatus
     val start = ps?.startSeconds
     if (ps?.action == "marker" && start != null && start >= 1) {
-        Button(if (armed == "clear") "Press again: play from the very start again" else "Remove program start (skips to ${clock((start * 1000).toLong())})") {
+        Button(if (armed == "clear") "Press again: play from the very start again" else "Remove program start (skips to ${clock((start * 1000).toLong())})", icon = ActionIcon.RemoveStart) {
             if (editor.pressed("clear")) editor.clearStart()
         }
     }
     if (ps?.canUndo == true) {
-        Button(if (armed == "undo") "Press again: put the original recording back" else "Undo trim (put the original back)") {
+        Button(if (armed == "undo") "Press again: put the original recording back" else "Undo trim (put the original back)", icon = ActionIcon.Undo) {
             if (editor.pressed("undo")) editor.undoTrim()
         }
     }
-    Button("Close") { editor.close() }
+    Button("Close", icon = ActionIcon.Close) { editor.close() }
 }
 
 internal fun clock(ms: Long): String {

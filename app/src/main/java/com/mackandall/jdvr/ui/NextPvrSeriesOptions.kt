@@ -153,7 +153,7 @@ fun NextPvrSeriesOptions(
                 problem?.let { Text(it, color = Jc.Amber, fontSize = 15.sp) }
                 if (r == null || d == null) {
                     if (problem == null) Text("Loading…", color = Jc.Muted, fontSize = 15.sp)
-                    Button("Close", modifier = Modifier.focusRequester(first)) { onDone(null) }
+                    Button("Close", icon = ActionIcon.Close, modifier = Modifier.focusRequester(first)) { onDone(null) }
                     return@Column
                 }
                 val channel = r.channelName ?: channelName ?: "this channel"

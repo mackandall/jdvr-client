@@ -289,11 +289,11 @@ private fun ProblemRow(
                         } else {
                             Modifier
                         }
-                    onPlay?.let { Button("Play what was recorded", modifier = mod(), onClick = it) }
-                    onAirings?.let { Button("Other airings", modifier = mod(), onClick = it) }
+                    onPlay?.let { Button("Play what was recorded", icon = ActionIcon.Play, modifier = mod(), onClick = it) }
+                    onAirings?.let { Button("Other airings", icon = ActionIcon.Airings, modifier = mod(), onClick = it) }
                     onDontRecord?.let { Button("Don't record again", modifier = mod(), onClick = it) }
                     onDismiss?.let { Button("Dismiss", modifier = mod(), onClick = it) }
-                    Button("Close", modifier = mod(), onClick = onToggle)
+                    Button("Close", icon = ActionIcon.Close, modifier = mod(), onClick = onToggle)
                 }
             }
         }

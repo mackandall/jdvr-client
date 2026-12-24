@@ -271,7 +271,7 @@ private fun ScheduleRow(
                 // Another airing of it instead (fewer tuners busy, commercial-free); Episode History.
                 if (!r.recordingNow && r.programId != null && !buffer) {
                     var airings by remember(r.timerId) { mutableStateOf(false) }
-                    Button("Other airings", modifier = first()) { airings = true }
+                    Button("Other airings", icon = ActionIcon.Airings, modifier = first()) { airings = true }
                     if (airings) {
                         r.programId.toUuid()?.let { pid ->
                             AiringsDialog(programId = pid, onNote = onNote, onDismiss = { airings = false })

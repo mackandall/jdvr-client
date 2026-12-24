@@ -290,15 +290,15 @@ fun SeasonActions(
                                 }
                             }
                             Button(
-                                if (confirmRemove.isArmed) "Press again: remove commercials from ${plural(found.size, "episode")}" else "Remove commercials (${plural(found.size, "episode")})",
+                                if (confirmRemove.isArmed) "Press again: clear commercials from ${plural(found.size, "episode")}" else "Clear commercials (${plural(found.size, "episode")})",
                                 modifier = Modifier.fillMaxWidth(),
-                                icon = ActionIcon.RemoveCommercials,
+                                icon = ActionIcon.ClearCommercials,
                             ) {
                                 confirmRemove.press {
-                                    eachEpisode("Removing", found, { e -> Jdvr.backend.removeCommercials(e.id)?.cleared == true }) { n ->
+                                    eachEpisode("Clearing", found, { e -> Jdvr.backend.removeCommercials(e.id)?.cleared == true }) { n ->
                                         badgeCheck++
                                         CommercialMarks.changed++
-                                        "Commercials removed from ${plural(n, "episode")}"
+                                        "Commercials cleared from ${plural(n, "episode")}"
                                     }
                                 }
                             }

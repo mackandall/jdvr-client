@@ -12,6 +12,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -23,9 +25,9 @@ import androidx.compose.ui.unit.dp
  */
 enum class ActionIcon {
     Play, FromStart, Shuffle, Watched, Unwatched, Details, OpenShow, Close,
-    Scan, Rescan, RemoveCommercials, Captions, Audio, Metadata, Hevc,
+    Scan, Rescan, ClearCommercials, Captions, Audio, Metadata, Hevc,
     Archive, Folder, Rerecord, CancelRerecord, Airings, Favourite, FavouriteOn,
-    ProgramStart, RemoveStart, Undo, Forget, Live, Season, FindMissing, Waiting,
+    ProgramStart, RemoveStart, Undo, Forget, Live, Season, FindMissing, Waiting, Cut,
 }
 
 private class ActionGlyph(
@@ -47,9 +49,13 @@ private val GLYPHS =
         ActionIcon.Details to ActionGlyph(listOf(CIRCLE, "M12 11v5.5", "M12 7.8v.1")),
         ActionIcon.OpenShow to ActionGlyph(listOf("M5 4h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z", "M8 20h8M12 16v4")),
         ActionIcon.Close to ActionGlyph(listOf("M6 6l12 12M18 6 6 18")),
-        ActionIcon.Scan to ActionGlyph(listOf("M9 6a3 3 0 1 1-6 0a3 3 0 1 1 6 0z", "M9 18a3 3 0 1 1-6 0a3 3 0 1 1 6 0z", "M20 4 8.1 15.9", "M14.5 14.5 20 20", "M8.1 8.1 12 12")),
+        // A recording's timeline with two breaks found on it (scissors are for cutting the video).
+        ActionIcon.Scan to ActionGlyph(strokes = listOf("M4 6h16A1.5 1.5 0 0 1 21.5 7.5v9a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 16.5v-9A1.5 1.5 0 0 1 4 6z"), fills = listOf("M6.6 9h3.4v6H6.6zM14 9h3.4v6H14z")),
         ActionIcon.Rescan to ActionGlyph(listOf("M3.5 12a8.5 8.5 0 0 1 14.6-5.9L20.5 8.5", "M20.5 3.5v5h-5", "M20.5 12a8.5 8.5 0 0 1-14.6 5.9L3.5 15.5", "M3.5 20.5v-5h5")),
-        ActionIcon.RemoveCommercials to ActionGlyph(listOf("m7 20.5-4-4c-.9-.9-.9-2.4 0-3.3l9.2-9.2c.9-.9 2.4-.9 3.3 0l5.2 5.2c.9.9.9 2.4 0 3.3L13 20.5", "M21 20.5H7", "m5.5 10.5 8.5 8.5")),
+        // The same timeline struck out: the marks go, the video stays whole.
+        ActionIcon.ClearCommercials to ActionGlyph(strokes = listOf("M4 6h16A1.5 1.5 0 0 1 21.5 7.5v9a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 16.5v-9A1.5 1.5 0 0 1 4 6z", "M4.5 2.5l15 19"), fills = listOf("M6.6 9h3.4v6H6.6zM14 9h3.4v6H14z")),
+        // Scissors: only where the recording itself is cut.
+        ActionIcon.Cut to ActionGlyph(listOf("M9 6a3 3 0 1 1-6 0a3 3 0 1 1 6 0z", "M9 18a3 3 0 1 1-6 0a3 3 0 1 1 6 0z", "M20 4 8.1 15.9", "M14.5 14.5 20 20", "M8.1 8.1 12 12")),
         ActionIcon.Captions to ActionGlyph(listOf("M4.5 5h15A2.5 2.5 0 0 1 22 7.5v9a2.5 2.5 0 0 1-2.5 2.5h-15A2.5 2.5 0 0 1 2 16.5v-9A2.5 2.5 0 0 1 4.5 5z", "M10.5 10a2.4 2.4 0 1 0 0 4", "M17 10a2.4 2.4 0 1 0 0 4")),
         ActionIcon.Audio to ActionGlyph(listOf("M11 5 6.5 9H3v6h3.5L11 19z", "M15.5 8.5a5 5 0 0 1 0 7", "M18.5 5.5a9.2 9.2 0 0 1 0 13")),
         ActionIcon.Metadata to ActionGlyph(listOf("M12.6 2.6A2 2 0 0 0 11.2 2H4a2 2 0 0 0-2 2v7.2a2 2 0 0 0 .6 1.4l8.7 8.7a2.4 2.4 0 0 0 3.4 0l6.6-6.6a2.4 2.4 0 0 0 0-3.4z", "M7.5 7.5h.1")),
@@ -106,3 +112,52 @@ fun ActionGlyph(
  * the focused one (Settings › Appearance › Details page buttons: Icons).
  */
 val LocalIconButtons = compositionLocalOf { false }
+
+/**
+ * Each icon's colour, so an action can be found by it: the same everywhere the action has a button.
+ * An action and its opposite share one; Close has none. For dark buttons; [iconTint] darkens it.
+ */
+internal val ActionIcon.colour: Color?
+    get() =
+        when (this) {
+            ActionIcon.Play -> Color(0xFF5FD38D)
+            ActionIcon.FromStart, ActionIcon.Shuffle, ActionIcon.Season -> Color(0xFF6DB3FF)
+            ActionIcon.Watched, ActionIcon.Unwatched -> Color(0xFFB4DC6A)
+            ActionIcon.OpenShow, ActionIcon.FindMissing -> Color(0xFF4FD0D6)
+            ActionIcon.Scan -> Color(0xFFFFC94D)
+            ActionIcon.Rescan, ActionIcon.Live -> Color(0xFFFF9D5C)
+            ActionIcon.ClearCommercials, ActionIcon.Cut, ActionIcon.Forget -> Color(0xFFFF8080)
+            ActionIcon.Captions -> Color(0xFFB79BFF)
+            ActionIcon.Audio -> Color(0xFFF08FD0)
+            ActionIcon.Details, ActionIcon.Metadata, ActionIcon.Undo -> Color(0xFFB5C0D0)
+            ActionIcon.Hevc, ActionIcon.ProgramStart, ActionIcon.RemoveStart -> Color(0xFF6FDDBF)
+            ActionIcon.Archive, ActionIcon.Folder -> Color(0xFFDDB68E)
+            ActionIcon.Rerecord, ActionIcon.CancelRerecord -> Color(0xFFFF7FA0)
+            ActionIcon.Airings -> Color(0xFF9DB0FF)
+            ActionIcon.Favourite, ActionIcon.FavouriteOn, ActionIcon.Waiting -> Color(0xFFFFE066)
+            ActionIcon.Close -> null
+        }
+
+/** WCAG contrast of two opaque colours. */
+internal fun contrast(
+    a: Color,
+    b: Color,
+): Float {
+    val x = a.luminance() + 0.05f
+    val y = b.luminance() + 0.05f
+    return if (x > y) x / y else y / x
+}
+
+/**
+ * [icon]'s colour on a button of [background] whose label is [label]: a darker shade where the label
+ * is dark (a white selection, the light theme), and the label's own colour where neither would show.
+ */
+internal fun iconTint(
+    icon: ActionIcon,
+    label: Color,
+    background: Color,
+): Color {
+    val c = icon.colour ?: return label
+    val tint = if (label.luminance() < 0.4f) lerp(c, Color.Black, 0.4f) else c
+    return if (contrast(tint, background) >= 3f) tint else label
+}

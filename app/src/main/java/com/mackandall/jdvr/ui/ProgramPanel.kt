@@ -439,7 +439,7 @@ internal fun ProgramPanel(
         // (Until the first answer: where this server's Episode History buttons go.)
         val ehSoon = !loaded && ProgramAsk.ehAnswers
         if (eh != null || ehSoon || Jdvr.isNextPvr) {
-            Button("Other airings", modifier = Modifier.fillMaxWidth()) {
+            Button("Other airings", icon = ActionIcon.Airings, modifier = Modifier.fillMaxWidth()) {
                 if (onOtherAirings != null) onOtherAirings(p) else airingsHere = true
             }
         }
@@ -455,7 +455,7 @@ internal fun ProgramPanel(
             Button(
                 if (fav == null) "Add to Recording Favourites" else "Remove from Recording Favourites",
                 modifier = Modifier.fillMaxWidth(),
-                leading = { Text(if (fav == null) "☆" else "★", color = Jc.Gold, fontSize = 18.sp) },
+                icon = if (fav == null) ActionIcon.Favourite else ActionIcon.FavouriteOn,
             ) {
                 // Not known yet whether it's a favourite: wait for the answer.
                 if (schedule == null) return@Button
@@ -468,17 +468,17 @@ internal fun ProgramPanel(
             if (confirm.armed == "fav") Text("Press again to remove it from Recording Favourites", color = Jc.Amber, fontSize = 13.sp)
         }
         if (eh == null && ehSoon) {
-            Button("Mark watched", modifier = Modifier.fillMaxWidth(), leading = { Text("✓", color = Jc.Green) }) {}
+            Button("Mark watched", modifier = Modifier.fillMaxWidth(), icon = ActionIcon.Watched) {}
         }
         eh?.let { info ->
-            Button(if (info.markedWatched) "Unmark watched" else "Mark watched", modifier = Modifier.fillMaxWidth(), leading = { Text("✓", color = Jc.Green) }) {
+            Button(if (info.markedWatched) "Unmark watched" else "Mark watched", modifier = Modifier.fillMaxWidth(), icon = if (info.markedWatched) ActionIcon.Unwatched else ActionIcon.Watched) {
                 act {
                     Jdvr.backend.setProgramWatched(p.id, !info.markedWatched)
                     if (info.markedWatched) "No longer marked watched." else "Marked watched: every airing of this episode shows it."
                 }
             }
             if (info.canForget) {
-                Button(if (confirm.armed == "forget") "Press again to forget" else "Forget this episode", modifier = Modifier.fillMaxWidth()) {
+                Button(if (confirm.armed == "forget") "Press again to forget" else "Forget this episode", icon = ActionIcon.Forget, modifier = Modifier.fillMaxWidth()) {
                     confirm.press("forget") {
                         act {
                             Jdvr.backend.forgetProgram(p.id)
@@ -489,7 +489,7 @@ internal fun ProgramPanel(
             }
         }
         showForget?.takeIf { it.episodes > 0 }?.let { sf ->
-            Button(if (confirm.armed == "forgetShow") "Press again: forget all of ${sf.show ?: "this show"}" else "Forget this show (${sf.episodes} episode${if (sf.episodes == 1) "" else "s"})", modifier = Modifier.fillMaxWidth()) {
+            Button(icon = ActionIcon.Forget, label = if (confirm.armed == "forgetShow") "Press again: forget all of ${sf.show ?: "this show"}" else "Forget this show (${sf.episodes} episode${if (sf.episodes == 1) "" else "s"})", modifier = Modifier.fillMaxWidth()) {
                 confirm.press("forgetShow") {
                     act {
                         val r = Jdvr.backend.forgetShow(p.id, dryRun = false)

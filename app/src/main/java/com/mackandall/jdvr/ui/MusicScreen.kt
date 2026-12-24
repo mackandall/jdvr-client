@@ -495,11 +495,11 @@ private fun PlayedList(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Button("Play all", compact = true, modifier = Modifier.focusRequester(playAll)) {
+                    Button("Play all", icon = ActionIcon.Play, compact = true, modifier = Modifier.focusRequester(playAll)) {
                         MusicPlayer.play(list)
                         onNowPlaying()
                     }
-                    Button("Shuffle", compact = true) {
+                    Button("Shuffle", icon = ActionIcon.Shuffle, compact = true) {
                         MusicPlayer.play(list.shuffled())
                         onNowPlaying()
                     }
@@ -726,11 +726,11 @@ private fun AlbumPage(
         }
         Column(Modifier.weight(1f).fillMaxHeight()) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button("Play", primary = true, modifier = Modifier.focusRequester(play)) {
+                Button("Play", icon = ActionIcon.Play, primary = true, modifier = Modifier.focusRequester(play)) {
                     MusicPlayer.play(list)
                     onNowPlaying()
                 }
-                Button("Shuffle") {
+                Button("Shuffle", icon = ActionIcon.Shuffle) {
                     MusicPlayer.play(list.shuffled())
                     onNowPlaying()
                 }
@@ -888,7 +888,7 @@ private fun AlbumsPage(
                 }
             }
             note?.let { Text(it, color = Jc.Muted, fontSize = 15.sp) }
-            Button("Shuffle", primary = true, modifier = Modifier.focusRequester(shuffleReq)) {
+            Button("Shuffle", icon = ActionIcon.Shuffle, primary = true, modifier = Modifier.focusRequester(shuffleReq)) {
                 note = "Shuffling…"
                 scope.launch {
                     val t = attempt { shuffle() }.orEmpty()

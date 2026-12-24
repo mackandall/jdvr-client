@@ -215,7 +215,7 @@ internal fun ChannelSchedule(
             val noLines = programs != null && lines.isEmpty() || error != null
             Button("Watch", compact = true, modifier = if (noLines) Modifier.focusRequester(entry) else Modifier) { onWatch() }
             favourite?.let { on ->
-                Button(if (on) "★ Remove from favourites" else "☆ Add to favourites", compact = true) {
+                Button(if (on) "Remove from favourites" else "Add to favourites", icon = if (on) ActionIcon.FavouriteOn else ActionIcon.Favourite, compact = true) {
                     scope.launch {
                         val done = com.mackandall.jdvr.data.attempt { Jdvr.backend.setFavouriteChannel(channel.id, !on) } != null
                         if (done) favourite = !on

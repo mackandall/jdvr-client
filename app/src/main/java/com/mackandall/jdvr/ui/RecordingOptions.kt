@@ -94,7 +94,7 @@ fun RecordingOptions(
                 problem?.let { Text(it, color = Jc.Amber, fontSize = 15.sp) }
                 if (t == null) {
                     if (problem == null) Text("Loading…", color = Jc.Muted, fontSize = 15.sp)
-                    Button("Close", modifier = Modifier.focusRequester(first)) { onDone(stored) }
+                    Button("Close", icon = ActionIcon.Close, modifier = Modifier.focusRequester(first)) { onDone(stored) }
                     return@Column
                 }
                 EditRow("Start early", "Begin recording before the guide's start time.", padding(t.prePaddingSeconds, "early") ?: "On time", Modifier.focusRequester(first)) {

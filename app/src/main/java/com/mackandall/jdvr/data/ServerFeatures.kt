@@ -36,7 +36,7 @@ object ServerFeatures {
             Plugin(
                 UUID.fromString("e8f9a7c2-4b3d-4e1a-9c6f-2a1b0c3d4e5f"),
                 "Comskip Commercial Segments",
-                "Commercials found and skipped (also while recording), ✂ badges, program start, recording edits",
+                "Commercials found and skipped (also while recording), badges, program start, recording edits",
                 "https://raw.githubusercontent.com/mackandall/jellyfin-plugin-comskip-segments/main/manifest.json",
                 "/ComskipSegments/Editing",
             ),

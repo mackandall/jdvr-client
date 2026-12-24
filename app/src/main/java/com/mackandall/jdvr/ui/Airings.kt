@@ -204,7 +204,7 @@ fun AiringsDialog(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(if (rerecord) "Re-record" else "Other airings", color = Jc.Title, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.weight(1f))
-                    Button("Close", modifier = Modifier.focusRequester(first), onClick = onDismiss)
+                    Button("Close", icon = ActionIcon.Close, modifier = Modifier.focusRequester(first), onClick = onDismiss)
                 }
                 r?.title?.let { Text(it, color = Jc.Text, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 Text(
