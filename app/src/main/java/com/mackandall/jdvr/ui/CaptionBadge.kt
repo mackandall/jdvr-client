@@ -82,7 +82,8 @@ fun CaptionPillOf(
                 "writing" -> if (summary) "Writing captions · ${badge.done} of ${badge.total}" else "Writing captions… ${badge.percent ?: 0}%"
                 "waiting" -> if (summary) "Captions waiting · ${badge.done} of ${badge.total}" else "Waiting to write captions"
                 "failed" -> "Captions failed"
-                "own" -> if (badge.message.orEmpty().let { "closed captions" in it || "Broadcast" in it }) "Broadcast captions" else "Has captions"
+                "done" -> if (summary) "AI captions · ${badge.done} of ${badge.total}" else "AI captions"
+                "own" -> if (summary) (if (badge.own == badge.total) "Captions of their own" else "Own captions · ${badge.own} of ${badge.total}") else if (badge.message.orEmpty().let { "closed captions" in it || "Broadcast" in it }) "Broadcast captions" else "Has captions"
                 else -> "AI captions"
             }
         } else {
@@ -90,7 +91,8 @@ fun CaptionPillOf(
                 "writing" -> if (summary) "${badge.done}/${badge.total}" else "${badge.percent ?: 0}%"
                 "waiting" -> if (summary) "${badge.done}/${badge.total}" else ""
                 "failed" -> "!"
-                "own" -> "CC"
+                "done" -> if (summary) "AI ${badge.done}/${badge.total}" else "AI"
+                "own" -> if (summary && badge.own != badge.total) "CC ${badge.own}/${badge.total}" else "CC"
                 else -> "AI"
             }
         }
@@ -113,6 +115,18 @@ fun CaptionPillOf(
     ) {
         CaptionGlyph(fg, glyph, drawing = badge.state == "writing")
         if (text.isNotEmpty()) Text(text, color = fg, fontSize = font, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+        // A show: some episodes with AI captions, others with their own.
+        if (summary && !own && (badge.own ?: 0) > 0) {
+            Text(
+                "CC",
+                color = OwnText,
+                fontSize = if (large) 10.sp else 9.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.background(OwnFill, RoundedCornerShape(50)).padding(horizontal = 4.dp),
+            )
+        }
     }
 }
 

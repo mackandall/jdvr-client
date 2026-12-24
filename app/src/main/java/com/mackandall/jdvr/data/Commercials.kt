@@ -149,8 +149,8 @@ private data class CommercialBadges(
 /**
  * The captions badge of an item (the plugin's Whisper captions, and items found to have their
  * own): "writing" (Percent), "waiting", "done", "failed" or "own" (its own captions: broadcast
- * or a subtitle file, "CC"); a show or season while one of its
- * episodes writes or waits (Done of Total).
+ * or a subtitle file, "CC"); a show or season while one of its episodes writes or waits, then
+ * "done" (any with AI captions: Done of Total) or "own" (Own of Total), with Own throughout.
  */
 @Serializable
 data class CaptionBadge(
@@ -159,6 +159,8 @@ data class CaptionBadge(
     @SerialName("Message") val message: String? = null,
     @SerialName("Done") val done: Int? = null,
     @SerialName("Total") val total: Int? = null,
+    // A show or season: its episodes with captions of their own (broadcast or a subtitle file).
+    @SerialName("Own") val own: Int? = null,
 ) {
     val busy: Boolean get() = state == "writing" || state == "waiting"
 }
