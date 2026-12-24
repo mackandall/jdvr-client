@@ -233,7 +233,7 @@ fun CuttingBar(
         else -> null
     },
     c.fraction,
-    trailing = onStop?.let { stop -> { Button("Stop", onClick = stop) } },
+    trailing = onStop?.let { stop -> { Button("Stop", icon = ActionIcon.Close, onClick = stop) } },
 )
 
 @Composable

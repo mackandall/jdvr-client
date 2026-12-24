@@ -122,6 +122,9 @@ class MoreSeasons(
     val summary: String get() = "${seasons.size} season" + (if (seasons.size == 1) "" else "s") + " · ${seasons.sumOf { it.episodes }} episodes"
 }
 
+// "Season 2" in "Season 2 actions"; recordings with no season number: just "Season".
+private fun seasonActionsName(n: Int?) = if (n == null) "Season" else seasonTitle(n)
+
 private fun seasonTitle(n: Int?) =
     when (n) {
         null -> "Other recordings"
@@ -225,13 +228,16 @@ private fun Header(
     subtitle: String?,
     overview: String?,
     tiles: Boolean,
+    // The season's own menu (as holding OK on a season in the Banner view opens), named for it.
+    season: Pair<String, () -> Unit>? = null,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(title, color = Jc.Title, fontSize = 26.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
             subtitle?.let { Text(it, color = Jc.Muted, fontSize = 14.sp, maxLines = 1) }
             Box(Modifier.weight(0.01f))
-            LocalShowActions.current?.let { Button("Show actions", onClick = it) }
+            season?.let { (name, open) -> Button("$name actions", icon = ActionIcon.Season, onClick = open) }
+            LocalShowActions.current?.let { Button("Show actions", icon = ActionIcon.OpenShow, onClick = it) }
             Button(if (tiles) "View: Tiles" else "View: List") { Jdvr.prefs.changeEpisodeView(if (tiles) Prefs.LIST else Prefs.TILES) }
         }
         overview?.let { Text(it, color = Jc.Text, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth(0.8f)) }
@@ -389,7 +395,17 @@ private fun ListView(
     }
 
     Column(Modifier.fillMaxSize().padding(start = 28.dp, top = 20.dp, end = 28.dp)) {
-        Header(title, subtitle, null, tiles = false)
+        Header(
+            title,
+            subtitle,
+            null,
+            tiles = false,
+            season =
+                seasonActionsName(focused.season) to {
+                    heldSeason = focused.season
+                    heldAny = true
+                },
+        )
         Spacer(12)
         Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
             LazyColumn(
@@ -727,7 +743,8 @@ private fun TilesView(
                         Text(seasonTitle(season), color = Jc.Muted, fontSize = 15.sp, modifier = Modifier.padding(vertical = 6.dp))
                     }
                 }
-                LocalShowActions.current?.let { Button("Show actions", onClick = it) }
+                Button("${seasonActionsName(season)} actions", icon = ActionIcon.Season) { heldSeason = season }
+                LocalShowActions.current?.let { Button("Show actions", icon = ActionIcon.OpenShow, onClick = it) }
                 Button("View: Tiles") { Jdvr.prefs.changeEpisodeView(Prefs.LIST) }
             }
             // The year, rating and count beside the title, leaving the top row to the season tabs.
@@ -789,11 +806,14 @@ private fun TilesView(
                 // Recordings' lists carry no resume point: the details have it.
                 val resumeMs = focused.resumeMs.takeIf { it > 0 } ?: d?.item?.resumeMs ?: 0L
                 val resume = resumeMs > 0 && !focused.played
-                Button(if (resume) "Resume from ${resumeMs / 60_000} min" else "Play", primary = true) { onPlay(focused, false) }
-                if (resume) Button("Play from start") { onPlay(focused, true) }
-                onToggleWatched?.let { t -> Button(if (focused.played) "Mark unwatched" else "Mark watched") { t(focused) } }
-                Button("Details") { onInfo(focused) }
-                actions?.invoke(this, focused) { note = it }
+                // Icons only too, when the details page has them (Settings › Appearance).
+                androidx.compose.runtime.CompositionLocalProvider(LocalIconButtons provides Jdvr.prefs.iconButtons) {
+                    Button(if (resume) "Resume from ${resumeMs / 60_000} min" else "Play", primary = true, icon = ActionIcon.Play) { onPlay(focused, false) }
+                    if (resume) Button("Play from start", icon = ActionIcon.FromStart) { onPlay(focused, true) }
+                    onToggleWatched?.let { t -> Button(if (focused.played) "Mark unwatched" else "Mark watched", icon = if (focused.played) ActionIcon.Unwatched else ActionIcon.Watched) { t(focused) } }
+                    Button("Details", icon = ActionIcon.Details) { onInfo(focused) }
+                    actions?.invoke(this, focused) { note = it }
+                }
             }
             note?.let { Text(it, color = Jc.Focus, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 36.dp)) }
 

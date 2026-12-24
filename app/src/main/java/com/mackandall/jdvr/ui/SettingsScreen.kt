@@ -728,6 +728,12 @@ fun SettingsScreen(
                 options = listOf(Opt(Prefs.CLASSIC, "Titles and buttons"), Opt(Prefs.TOP, "Picture on top"), Opt(Prefs.SIDE, "Picture beside")),
                 selected = prefs.panelLayout,
             ) { prefs.changePanelLayout(it) }
+            Options(
+                label = "Details page buttons",
+                help = "The buttons on a recording's or a movie's details page (Play, Re-record, Other airings…). Icons: one size, the icon alone; the focused button's name shows over it, so you can see what it does before pressing OK.",
+                options = listOf(Opt(false, "Icons and names"), Opt(true, "Icons only")),
+                selected = prefs.iconButtons,
+            ) { prefs.changeIconButtons(it) }
             Section("Server", at("server"))
             Choice(
                 label = "Server",

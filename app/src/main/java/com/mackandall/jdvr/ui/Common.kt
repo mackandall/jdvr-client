@@ -4,6 +4,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -125,9 +127,14 @@ fun Button(
     leading: (@Composable () -> Unit)? = null,
     // Smaller, for a title row (the guide's channel group).
     compact: Boolean = false,
+    // Drawn before the label (when there's no [leading]); with icon buttons on, the button itself.
+    icon: ActionIcon? = null,
     onClick: () -> Unit,
 ) {
     val compact = compact || LocalCompactButtons.current
+    // Icon buttons (a details page, Settings › Appearance): one size, the icon alone, the label
+    // in a bubble over the focused one.
+    val iconOnly = LocalIconButtons.current && (icon != null || leading != null)
     // SageTV: the focused button is its glossy blue bar.
     var focused by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     val sage = Jc.Style == UiStyle.Sage
@@ -142,7 +149,16 @@ fun Button(
     val filled = primary && !gem
     Surface(
         onClick = onClick,
-        modifier = (if (LocalWideButtons.current) modifier.then(Modifier.fillMaxWidth()) else modifier).onFocusChanged { focused = it.isFocused },
+        modifier =
+            (
+                if (iconOnly) {
+                    modifier.then(Modifier.size(if (compact) 42.dp else 52.dp))
+                } else if (LocalWideButtons.current) {
+                    modifier.then(Modifier.fillMaxWidth())
+                } else {
+                    modifier
+                }
+            ).onFocusChanged { focused = it.isFocused },
         shape =
             ClickableSurfaceDefaults.shape(
                 RoundedCornerShape(
@@ -212,16 +228,57 @@ fun Button(
             androidx.compose.foundation.layout
                 .Box(Modifier.matchParentSize().then(if (sage) Modifier.sageGloss() else if (gem) Modifier.glassGloss() else Modifier.nextPvrGloss()))
         }
-        androidx.compose.foundation.layout.Row(
-            modifier = Modifier.padding(horizontal = if (compact) 12.dp else 16.dp, vertical = if (compact) 5.dp else 12.dp),
-            horizontalArrangement =
-                androidx.compose.foundation.layout.Arrangement
-                    .spacedBy(10.dp),
-            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-        ) {
-            leading?.invoke()
-            Text(label, fontSize = if (compact) 14.sp else 16.sp)
+        if (iconOnly) {
+            androidx.compose.foundation.layout.Box(Modifier.matchParentSize(), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                if (icon != null) ActionGlyph(icon, androidx.tv.material3.LocalContentColor.current, if (compact) 20.dp else 24.dp) else leading?.invoke()
+            }
+            if (focused) LabelBubble(label)
+        } else {
+            androidx.compose.foundation.layout.Row(
+                modifier = Modifier.padding(horizontal = if (compact) 12.dp else 16.dp, vertical = if (compact) 5.dp else 12.dp),
+                horizontalArrangement =
+                    androidx.compose.foundation.layout.Arrangement
+                        .spacedBy(10.dp),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+            ) {
+                if (leading != null) leading() else icon?.let { ActionGlyph(it, androidx.tv.material3.LocalContentColor.current, if (compact) 16.dp else 20.dp) }
+                Text(label, fontSize = if (compact) 14.sp else 16.sp)
+            }
         }
+    }
+}
+
+/** An icon button's label, in a bubble just over it (below when there's no room above). */
+@Composable
+private fun LabelBubble(label: String) {
+    val gap = with(androidx.compose.ui.platform.LocalDensity.current) { 10.dp.roundToPx() }
+    val above =
+        androidx.compose.runtime.remember(gap) {
+            object : androidx.compose.ui.window.PopupPositionProvider {
+                override fun calculatePosition(
+                    anchorBounds: androidx.compose.ui.unit.IntRect,
+                    windowSize: androidx.compose.ui.unit.IntSize,
+                    layoutDirection: androidx.compose.ui.unit.LayoutDirection,
+                    popupContentSize: androidx.compose.ui.unit.IntSize,
+                ): androidx.compose.ui.unit.IntOffset {
+                    val x = (anchorBounds.center.x - popupContentSize.width / 2).coerceIn(0, (windowSize.width - popupContentSize.width).coerceAtLeast(0))
+                    val up = anchorBounds.top - popupContentSize.height - gap
+                    return androidx.compose.ui.unit.IntOffset(x, if (up >= 0) up else anchorBounds.bottom + gap)
+                }
+            }
+        }
+    androidx.compose.ui.window.Popup(popupPositionProvider = above, properties = androidx.compose.ui.window.PopupProperties(focusable = false)) {
+        Text(
+            label,
+            color = Color.White,
+            fontSize = 15.sp,
+            maxLines = 2,
+            modifier =
+                Modifier
+                    .widthIn(max = 420.dp)
+                    .background(Color(0xF0101318), RoundedCornerShape(8.dp))
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+        )
     }
 }
 

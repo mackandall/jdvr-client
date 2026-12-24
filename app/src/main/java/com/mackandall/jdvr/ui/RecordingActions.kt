@@ -33,7 +33,7 @@ fun WatchLiveButtons(itemId: UUID) {
     val list = active?.recordings.orEmpty().filter { it.channelId?.toUuid() != null }
     list.forEach { r ->
         // ▶ as in the guide: the red dot is for what changes the recording (Stop), not for watching it.
-        Button(if (list.size > 1) "Watch live: ${r.name}" else "Watch live", leading = { Text("▶", color = Jc.Text) }) {
+        Button(if (list.size > 1) "Watch live: ${r.name}" else "Watch live", icon = ActionIcon.Live) {
             r.channelId?.toUuid()?.let(watch)
         }
     }
@@ -210,14 +210,14 @@ fun RecordingActions(
     if (manage && rights.record && f != null && !f.isMovie) {
         val rule = f.favourite
         if (rule == null) {
-            Button("★ Add to Recording Favourites") {
+            Button("Add to Recording Favourites", icon = ActionIcon.Favourite) {
                 scope.launch {
                     onNote(attemptResult { Jdvr.backend.addFavourite(itemId)?.message ?: "Added ${f.title} to Recording Favourites" }.getOrElse { "Couldn't add it: ${it.message}" })
                     reload++
                 }
             }
         } else {
-            Button(if (confirmUnfav.isArmed) "Press again: remove from favourites" else "★ In Recording Favourites") {
+            Button(if (confirmUnfav.isArmed) "Press again: remove from favourites" else "In Recording Favourites", icon = ActionIcon.FavouriteOn) {
                 confirmUnfav.press {
                     scope.launch {
                         onNote(attemptResult { Jdvr.backend.removeFavourite(rule.id)?.message ?: "Removed ${rule.title} from Recording Favourites" }.getOrElse { "Couldn't remove it: ${it.message}" })
@@ -260,11 +260,11 @@ fun RecordingActions(
         }
         when {
             c?.inFlight == true -> {
-                Button("Scanning for commercials…", modifier = comModifier) {}
+                Button("Scanning for commercials…", modifier = comModifier, icon = ActionIcon.Scan) {}
             }
 
             c?.found == true -> {
-                Button(if (confirmRemove.isArmed) "Press again: remove commercials" else "Remove commercials", modifier = comModifier) {
+                Button(if (confirmRemove.isArmed) "Press again: remove commercials" else "Remove commercials", modifier = comModifier, icon = ActionIcon.RemoveCommercials) {
                     confirmRemove.press {
                         scope.launch {
                             val r = attempt { Jdvr.backend.removeCommercials(itemId) }
@@ -277,7 +277,7 @@ fun RecordingActions(
             }
 
             else -> {
-                Button("Scan for commercials", modifier = comModifier) {
+                Button("Scan for commercials", modifier = comModifier, icon = ActionIcon.Scan) {
                     scope.launch {
                         onNote(attempt { Jdvr.backend.scanCommercials(itemId)?.message } ?: "Couldn't start a scan.")
                         commercialsCheck++
@@ -295,6 +295,7 @@ fun RecordingActions(
                 edit!!.programStartTrims -> "Press again: find it and cut before it. ${edit.undoNote}"
                 else -> "Press again: find it and skip to it"
             },
+            icon = ActionIcon.ProgramStart,
         ) {
             confirmFind.press {
                 onNote("Looking for a remembered card…")
@@ -308,7 +309,7 @@ fun RecordingActions(
     val ps = start
     if (editTools && cut == null && ps?.action == "marker" && (ps.startSeconds ?: 0.0) >= 1) {
         val s = ps.startSeconds!!.toInt()
-        Button(if (confirmClearStart.isArmed) "Press again: play from the very start again" else "Remove program start (skips to ${s / 60}:${"%02d".format(s % 60)})") {
+        Button(if (confirmClearStart.isArmed) "Press again: play from the very start again" else "Remove program start (skips to ${s / 60}:${"%02d".format(s % 60)})", icon = ActionIcon.RemoveStart) {
             confirmClearStart.press {
                 scope.launch {
                     onNote(attempt { Jdvr.backend.clearProgramStart(itemId)?.message } ?: "Couldn't remove it.")
@@ -319,7 +320,7 @@ fun RecordingActions(
     }
     if (editTools && cut == null && ps?.canUndo == true) {
         val until = ps.undoUntil?.let { untilDate(it) }?.let { ", until $it" } ?: ""
-        Button(if (confirmUndo.isArmed) "Press again: put the original back" else "Undo trim (put the original back$until)") {
+        Button(if (confirmUndo.isArmed) "Press again: put the original back" else "Undo trim (put the original back$until)", icon = ActionIcon.Undo) {
             confirmUndo.press {
                 scope.launch {
                     onNote(attempt { Jdvr.backend.undoTrim(itemId)?.message } ?: "Couldn't undo it.")
@@ -329,7 +330,7 @@ fun RecordingActions(
         }
     }
     if (editTools && cut == null) {
-        Button(if (confirmAudio.isArmed) "Press again: cut off audio in the wrong format. ${edit!!.undoNote}" else "Fix audio format") {
+        Button(if (confirmAudio.isArmed) "Press again: cut off audio in the wrong format. ${edit!!.undoNote}" else "Fix audio format", icon = ActionIcon.Audio) {
             confirmAudio.press {
                 scope.launch {
                     onNote(attempt { Jdvr.backend.fixAudioFormat(itemId)?.message } ?: "Couldn't fix it: something may already be working on it.")
@@ -351,6 +352,7 @@ fun RecordingActions(
                 "written" -> "Write captions again"
                 else -> "Write captions"
             },
+            icon = ActionIcon.Captions,
         ) {
             if (cc.state in setOf("running", "queued", "has-captions")) return@Button
             captionsPressed = true
@@ -370,6 +372,7 @@ fun RecordingActions(
             } else {
                 "Forget this episode"
             },
+            icon = ActionIcon.Forget,
         ) {
             confirmForget.press {
                 scope.launch {
@@ -389,7 +392,7 @@ fun RecordingActions(
         if (a.inFlight != null) {
             MovingBar(movingFor(itemId.toString()) ?: a.progress)
         } else {
-            Button("Move to archive…") {
+            Button("Move to archive…", icon = ActionIcon.Archive) {
                 scope.launch {
                     // Ask again: free space may have changed since the page opened.
                     archive = attempt { Jdvr.backend.archiveChoices(itemId) } ?: archive
@@ -512,9 +515,9 @@ fun ShowActions(
     val a = archive
     if (a != null && a.isRecording) {
         if (a.inFlight != null) {
-            Button("Moving to archive… (${a.inFlight})") {}
+            Button("Moving to archive… (${a.inFlight})", icon = ActionIcon.Archive) {}
         } else {
-            Button(if (a.count > 1) "Move all ${a.count} recordings to archive…" else "Move to archive…") {
+            Button(if (a.count > 1) "Move all ${a.count} recordings to archive…" else "Move to archive…", icon = ActionIcon.Archive) {
                 scope.launch {
                     // Ask again: free space may have changed since the menu opened.
                     archive = attempt { Jdvr.backend.archiveChoices(seriesId) } ?: archive
@@ -544,7 +547,7 @@ fun ShowActions(
     // Episode History's "Forget this show": its episodes record again (watched ones too).
     val f = forget
     if (f != null && f.episodes > 0) {
-        Button(if (confirmForget.isArmed) "Press again: forget all of ${f.show ?: "this show"}" else "Forget this show (${f.episodes} episode${if (f.episodes == 1) "" else "s"})") {
+        Button(if (confirmForget.isArmed) "Press again: forget all of ${f.show ?: "this show"}" else "Forget this show (${f.episodes} episode${if (f.episodes == 1) "" else "s"})", icon = ActionIcon.Forget) {
             confirmForget.press {
                 scope.launch {
                     val r = attempt { Jdvr.backend.forgetShow(seriesId, dryRun = false) }

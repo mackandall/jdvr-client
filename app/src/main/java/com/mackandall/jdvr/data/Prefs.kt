@@ -514,6 +514,15 @@ class Prefs(
         p.edit().putBoolean("infoBoxTop", v).apply()
     }
 
+    /** A details page's buttons: with their labels, or icons alone (the label over the focused one). */
+    var iconButtons by mutableStateOf(p.getBoolean("iconButtons", false))
+        private set
+
+    fun changeIconButtons(v: Boolean) {
+        iconButtons = v
+        p.edit().putBoolean("iconButtons", v).apply()
+    }
+
     /** A recorded show's page: the show's seasons in the libraries below its recordings. */
     var moreSeasons by mutableStateOf(p.getBoolean("moreSeasons", true))
         private set

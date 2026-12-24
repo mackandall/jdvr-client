@@ -304,7 +304,7 @@ fun RerecordButtons(
     if (s.pending) {
         s.text?.let { Text(it, color = Jc.Amber, fontSize = 14.sp) }
         if (s.canManage && rights.record) {
-            Button(if (confirmCancel.isArmed) "Press again: cancel the re-record" else "Cancel re-record" + (s.short?.let { " ($it)" } ?: "")) {
+            Button(if (confirmCancel.isArmed) "Press again: cancel the re-record" else "Cancel re-record" + (s.short?.let { " ($it)" } ?: ""), icon = ActionIcon.CancelRerecord) {
                 confirmCancel.press {
                     scope.launch {
                         onNote(if (Jdvr.backend.cancelRerecord(itemId)) "Re-record called off; this recording is kept as it is." else "Couldn't call it off.")
@@ -314,9 +314,9 @@ fun RerecordButtons(
             }
         }
     } else if (s.eligible && s.canManage && rights.record) {
-        Button("Re-record…") { dialog = true }
+        Button("Re-record…", icon = ActionIcon.Rerecord) { dialog = true }
     }
-    Button("Other airings…") { dialog = false }
+    Button("Other airings…", icon = ActionIcon.Airings) { dialog = false }
     dialog?.let { rr ->
         AiringsDialog(itemId = itemId, rerecord = rr, onNote = onNote, onDismiss = {
             dialog = null

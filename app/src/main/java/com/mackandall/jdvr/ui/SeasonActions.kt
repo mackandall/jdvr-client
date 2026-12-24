@@ -182,7 +182,7 @@ fun SeasonActions(
                     Text("$show: $season", color = Jc.Title, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text(plural(eps.size, "episode") + " · ${watched.size} watched", color = Jc.Muted, fontSize = 15.sp)
                 }
-                Button("Close", onClick = onDismiss)
+                Button("Close", icon = ActionIcon.Close, onClick = onDismiss)
             }
             (busy ?: note)?.let { Text(it, color = Jc.Focus, fontSize = 15.sp) }
             val left: @Composable ColumnScope.() -> Unit = {
@@ -198,6 +198,7 @@ fun SeasonActions(
                         },
                         primary = true,
                         modifier = firstMod,
+                        icon = ActionIcon.Play,
                     ) {
                         PlayOrder.ids = null
                         onDismiss()
@@ -205,7 +206,7 @@ fun SeasonActions(
                     }
                 }
                 if (eps.size > 1) {
-                    Button("Shuffle", modifier = Modifier.fillMaxWidth()) {
+                    Button("Shuffle", modifier = Modifier.fillMaxWidth(), icon = ActionIcon.Shuffle) {
                         val order = eps.shuffled()
                         // The player's Next and Up Next follow this order until playback ends.
                         PlayOrder.ids = order.map { it.id }
@@ -223,6 +224,7 @@ fun SeasonActions(
                         "Mark season unwatched"
                     },
                     modifier = Modifier.fillMaxWidth(),
+                    icon = if (mark) ActionIcon.Watched else ActionIcon.Unwatched,
                 ) {
                     confirmWatched.press {
                         val list = eps.filter { (it.id in watched) != mark }
@@ -248,7 +250,7 @@ fun SeasonActions(
                         val toScan = eps.filter { state(it) != "found" && state(it) != "scanning" && state(it) != "cut" }
                         if (scanning > 0) Text("${plural(scanning, "episode")} being scanned now", color = Jc.Muted, fontSize = 14.sp)
                         if (toScan.isNotEmpty()) {
-                            Button("Scan for commercials (${plural(toScan.size, "episode")})", modifier = Modifier.fillMaxWidth()) {
+                            Button("Scan for commercials (${plural(toScan.size, "episode")})", modifier = Modifier.fillMaxWidth(), icon = ActionIcon.Scan) {
                                 eachEpisode("Queueing", toScan, { e -> Jdvr.backend.scanCommercials(e.id) != null }) { n ->
                                     badgeCheck++
                                     "Queued ${plural(n, "episode")} for a commercial scan"
@@ -256,7 +258,7 @@ fun SeasonActions(
                             }
                         }
                         if (found.isNotEmpty()) {
-                            Button(if (confirmRescan.isArmed) "Press again: re-scan all ${eps.size}" else "Re-scan all ${plural(eps.size, "episode")}", modifier = Modifier.fillMaxWidth()) {
+                            Button(if (confirmRescan.isArmed) "Press again: re-scan all ${eps.size}" else "Re-scan all ${plural(eps.size, "episode")}", modifier = Modifier.fillMaxWidth(), icon = ActionIcon.Rescan) {
                                 confirmRescan.press {
                                     eachEpisode("Queueing", eps, { e -> Jdvr.backend.scanCommercials(e.id) != null }) { n ->
                                         badgeCheck++
@@ -267,6 +269,7 @@ fun SeasonActions(
                             Button(
                                 if (confirmRemove.isArmed) "Press again: remove commercials from ${plural(found.size, "episode")}" else "Remove commercials (${plural(found.size, "episode")})",
                                 modifier = Modifier.fillMaxWidth(),
+                                icon = ActionIcon.RemoveCommercials,
                             ) {
                                 confirmRemove.press {
                                     eachEpisode("Removing", found, { e -> Jdvr.backend.removeCommercials(e.id)?.cleared == true }) { n ->
@@ -281,7 +284,7 @@ fun SeasonActions(
                 }
                 if (edit != null && rights.edit && edit.aiCaptions) {
                     // AI captions for the episodes that have none yet (each is checked for its own first).
-                    Button("Write captions (${plural(eps.size, "episode")})", modifier = Modifier.fillMaxWidth()) {
+                    Button("Write captions (${plural(eps.size, "episode")})", modifier = Modifier.fillMaxWidth(), icon = ActionIcon.Captions) {
                         var queued = 0
                         eachEpisode("Queueing", eps, { e ->
                             val r = Jdvr.backend.writeCaptions(e.id, redo = false)
@@ -297,6 +300,7 @@ fun SeasonActions(
                     Button(
                         if (confirmAudio.isArmed) "Press again: fix the audio format on ${plural(eps.size, "episode")}" else "Fix audio format on all",
                         modifier = Modifier.fillMaxWidth(),
+                        icon = ActionIcon.Audio,
                     ) {
                         confirmAudio.press {
                             eachEpisode("Fixing audio", eps, { e ->
@@ -312,6 +316,7 @@ fun SeasonActions(
                     Button(
                         if (confirmRefresh.isArmed) "Press again: refresh ${plural(eps.size, "episode")}" else "Refresh metadata",
                         modifier = Modifier.fillMaxWidth(),
+                        icon = ActionIcon.Metadata,
                     ) {
                         confirmRefresh.press {
                             eachEpisode("Refreshing", eps, { e -> Jdvr.backend.refreshMetadata(e.id) }) { n ->
@@ -331,6 +336,7 @@ fun SeasonActions(
                         Button(
                             if (confirmHevc.isArmed) "Press again: queue ${plural(hevc.size, "episode")} for HEVC" else "Convert to HEVC (${plural(hevc.size, "H.264 episode")})",
                             modifier = Modifier.fillMaxWidth(),
+                            icon = ActionIcon.Hevc,
                         ) {
                             confirmHevc.press {
                                 SeasonWork.run(key, onChanged, { n -> note = n }) { say ->
@@ -347,7 +353,7 @@ fun SeasonActions(
                 }
                 val a = archive
                 if (a != null && rights.archive && toArchive.isNotEmpty()) {
-                    Button("Move season to archive… (${plural(toArchive.size, "episode")})", modifier = Modifier.fillMaxWidth()) { picking = true }
+                    Button("Move season to archive… (${plural(toArchive.size, "episode")})", modifier = Modifier.fillMaxWidth(), icon = ActionIcon.Archive) { picking = true }
                 }
                 val rr = rerecord
                 if (rr != null) {
@@ -358,6 +364,7 @@ fun SeasonActions(
                         Button(
                             if (confirmRerecord.isArmed) "Press again: re-record ${plural(flawed.size, "episode")}" else "Re-record incomplete (${plural(flawed.size, "episode")})",
                             modifier = Modifier.fillMaxWidth(),
+                            icon = ActionIcon.Rerecord,
                         ) {
                             confirmRerecord.press {
                                 eachEpisode("Asking", flawed, { e -> Jdvr.backend.rerecord(e.id, null, rr[e.id]?.short) != null }) { n ->

@@ -158,7 +158,7 @@ fun QuickActions(
                     Text(item?.let { titleOf(it) } ?: if (failed) "Couldn't load this item" else "Loading…", color = Jc.Title, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     item?.let { subtitleOf(it, det) }?.let { Text(it, color = Jc.Muted, fontSize = 15.sp) }
                 }
-                Button("Close", modifier = if (failed) Modifier.focusRequester(first).onFocusChanged { if (it.isFocused) firstFocused = true } else Modifier, onClick = onDismiss)
+                Button("Close", icon = ActionIcon.Close, modifier = if (failed) Modifier.focusRequester(first).onFocusChanged { if (it.isFocused) firstFocused = true } else Modifier, onClick = onDismiss)
             }
             note?.let { Text(it, color = Jc.Focus, fontSize = 15.sp) }
             if (item != null) {
@@ -167,30 +167,30 @@ fun QuickActions(
                     if (onShowPage) {
                         // Mark watched, below, is the first button.
                     } else if (onOpenShow != null) {
-                        Button("Open show", primary = true, modifier = firstMod) {
+                        Button("Open show", primary = true, modifier = firstMod, icon = ActionIcon.OpenShow) {
                             onDismiss()
                             onOpenShow()
                         }
                     } else {
                         val resume = item.resumeMs > 0 && !item.played
-                        Button(if (resume) "Resume from ${item.resumeMs / 60_000} min" else "Play", primary = true, modifier = firstMod) {
+                        Button(if (resume) "Resume from ${item.resumeMs / 60_000} min" else "Play", primary = true, modifier = firstMod, icon = ActionIcon.Play) {
                             onDismiss()
                             onPlay(false)
                         }
                         if (resume) {
-                            Button("Play from start", modifier = Modifier.fillMaxWidth()) {
+                            Button("Play from start", modifier = Modifier.fillMaxWidth(), icon = ActionIcon.FromStart) {
                                 onDismiss()
                                 onPlay(true)
                             }
                         }
-                        Button("Details", modifier = Modifier.fillMaxWidth()) {
+                        Button("Details", modifier = Modifier.fillMaxWidth(), icon = ActionIcon.Details) {
                             onDismiss()
                             onDetails()
                         }
                     }
                     // A show: every episode of it (in any library), as Jellyfin marks a series.
                     val all = if (item.type == "Series") " (all episodes)" else ""
-                    Button(if (item.played) "Mark unwatched$all" else "Mark watched$all", modifier = if (onShowPage) firstMod else Modifier.fillMaxWidth()) {
+                    Button(if (item.played) "Mark unwatched$all" else "Mark watched$all", modifier = if (onShowPage) firstMod else Modifier.fillMaxWidth(), icon = if (item.played) ActionIcon.Unwatched else ActionIcon.Watched) {
                         scope.launch {
                             attemptResult { Jdvr.backend.setPlayed(item.id, !item.played) }
                                 .onSuccess {

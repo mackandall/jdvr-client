@@ -202,17 +202,19 @@ fun DetailsPage(
                                 item.overview?.let { Text(it, color = Jc.Text, fontSize = 15.sp, maxLines = 5, overflow = TextOverflow.Ellipsis) }
                                 // Wraps onto a second line when a recording's actions make it long.
                                 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-                                androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    val resume = item.resumeMs > 0 && !item.played
-                                    Button(if (resume) "Resume from ${length(item.resumeMs / 60_000)}" else "Play", primary = true, modifier = Modifier.focusRequester(play)) { onPlay(PlayRecording(item.id)) }
-                                    if (resume) Button("Play from start") { onPlay(PlayRecording(item.id, startMs = 0L)) }
-                                    Button(if (item.played) "Mark unwatched" else "Mark watched") {
-                                        scope.launch {
-                                            attempt { Jdvr.backend.setPlayed(item.id, !item.played) }
-                                            attempt { d = Jdvr.backend.details(item.id) }
+                                androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = if (Jdvr.prefs.iconButtons) 14.dp else 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    CompositionLocalProvider(LocalIconButtons provides Jdvr.prefs.iconButtons) {
+                                        val resume = item.resumeMs > 0 && !item.played
+                                        Button(if (resume) "Resume from ${length(item.resumeMs / 60_000)}" else "Play", primary = true, modifier = Modifier.focusRequester(play), icon = ActionIcon.Play) { onPlay(PlayRecording(item.id)) }
+                                        if (resume) Button("Play from start", icon = ActionIcon.FromStart) { onPlay(PlayRecording(item.id, startMs = 0L)) }
+                                        Button(if (item.played) "Mark unwatched" else "Mark watched", icon = if (item.played) ActionIcon.Unwatched else ActionIcon.Watched) {
+                                            scope.launch {
+                                                attempt { Jdvr.backend.setPlayed(item.id, !item.played) }
+                                                attempt { d = Jdvr.backend.details(item.id) }
+                                            }
                                         }
+                                        actions(det) { note = it }
                                     }
-                                    actions(det) { note = it }
                                 }
                                 note?.let { Text(it, color = Jc.Focus, fontSize = 14.sp) }
                             }
@@ -482,11 +484,13 @@ private fun EmbuaryDetails(
                         }
                         @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
                         androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            val resume = item.resumeMs > 0 && !item.played
-                            Button(if (resume) "Resume from ${length(item.resumeMs / 60_000)}" else "Play", primary = true, compact = true, modifier = Modifier.focusRequester(play)) { onPlay(PlayRecording(item.id)) }
-                            if (resume) Button("Play from start", compact = true) { onPlay(PlayRecording(item.id, startMs = 0L)) }
-                            Button(if (item.played) "Mark unwatched" else "Mark watched", compact = true, onClick = onToggleWatched)
-                            CompositionLocalProvider(LocalCompactButtons provides true) { actions() }
+                            CompositionLocalProvider(LocalIconButtons provides Jdvr.prefs.iconButtons) {
+                                val resume = item.resumeMs > 0 && !item.played
+                                Button(if (resume) "Resume from ${length(item.resumeMs / 60_000)}" else "Play", primary = true, compact = true, modifier = Modifier.focusRequester(play), icon = ActionIcon.Play) { onPlay(PlayRecording(item.id)) }
+                                if (resume) Button("Play from start", compact = true, icon = ActionIcon.FromStart) { onPlay(PlayRecording(item.id, startMs = 0L)) }
+                                Button(if (item.played) "Mark unwatched" else "Mark watched", compact = true, icon = if (item.played) ActionIcon.Unwatched else ActionIcon.Watched, onClick = onToggleWatched)
+                                CompositionLocalProvider(LocalCompactButtons provides true) { actions() }
+                            }
                         }
                         note?.let { Text(it, color = accent, fontSize = 13.sp) }
                         val line =

@@ -127,7 +127,7 @@ fun StoreShowButton(
     }
     val s = storage ?: return
     if (s.problem != null || s.folders.isEmpty()) return
-    Button(s.buttonLabel(), modifier = modifier) {
+    Button(s.buttonLabel(), modifier = modifier, icon = ActionIcon.Folder) {
         scope.launch {
             // Ask again: free space may have changed since the menu opened.
             storage = attempt { Jdvr.backend.showStorage(itemId) } ?: storage
