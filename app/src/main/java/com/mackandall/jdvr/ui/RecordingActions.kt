@@ -343,7 +343,15 @@ fun RecordingActions(
     // recording already known to have its own captions, unless it was just pressed here.
     val cc = captions
     var captionsPressed by remember(itemId) { mutableStateOf(false) }
-    if (editTools && cut == null && cc != null && cc.installed && (cc.state != "has-captions" || captionsPressed)) {
+    val captionsBusy = cc?.state == "running" || cc?.state == "queued"
+    // Being written (or waiting): the violet bar; the button stays only when it was just pressed
+    // here, so focus isn't left with nowhere to go.
+    // Pressed here and then found not to need them: say why (broadcast captions, a subtitle file…).
+    LaunchedEffect(cc?.state) {
+        if (captionsPressed && cc?.state == "has-captions" && cc.message.isNotBlank()) onNote("No AI captions needed: " + cc.message)
+    }
+    if (editTools && cut == null && cc != null && captionsBusy) CaptionsBar(cc.state, cc.percent, cc.message)
+    if (editTools && cut == null && cc != null && cc.installed && ((cc.state != "has-captions" && !captionsBusy) || captionsPressed)) {
         Button(
             when (cc.state) {
                 "running" -> "Writing captions…" + if (cc.percent > 0) " ${cc.percent}%" else ""

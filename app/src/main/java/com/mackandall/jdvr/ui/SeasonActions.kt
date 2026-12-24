@@ -37,6 +37,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.tv.material3.Text
 import com.mackandall.jdvr.data.Jdvr
 import com.mackandall.jdvr.data.ArchiveChoices
+import com.mackandall.jdvr.data.CaptionStatus
 import com.mackandall.jdvr.data.CommercialBadge
 import com.mackandall.jdvr.data.RerecordState
 import com.mackandall.jdvr.data.VideoFacts
@@ -119,6 +120,20 @@ fun SeasonActions(
     LaunchedEffect(eps, edit != null) {
         if (edit == null) return@LaunchedEffect
         facts = attempt { Jdvr.backend.videoFacts(eps.map { it.id }) } ?: emptyMap()
+    }
+    // AI captions: each episode's state, asked on opening and again every few seconds while some
+    // wait or are being written, so episodes found to have captions already are counted as they go.
+    var captionStates by remember(eps) { mutableStateOf<Map<UUID, CaptionStatus>?>(null) }
+    var captionCheck by remember { mutableStateOf(0) }
+    LaunchedEffect(eps, captionCheck, edit?.aiCaptions) {
+        if (edit == null || !edit.aiCaptions) return@LaunchedEffect
+        while (true) {
+            captionStates =
+                eps.map { e -> async { attempt { Jdvr.backend.captionStatus(e.id) }?.let { e.id to it } } }
+                    .awaitAll().filterNotNull().toMap()
+            if (captionStates.orEmpty().values.none { it.state == "running" || it.state == "queued" }) break
+            delay(5000)
+        }
     }
     val trashDays = rememberTrashDays()
     var okFresh by remember { mutableStateOf(false) }
@@ -283,15 +298,37 @@ fun SeasonActions(
                     }
                 }
                 if (edit != null && rights.edit && edit.aiCaptions) {
+                    val cs = captionStates.orEmpty()
+                    val st = { e: EpisodeEntry -> cs[e.id]?.state }
+                    val written = eps.count { st(it) == "written" }
+                    val broadcast = eps.count { st(it) == "has-captions" }
+                    val writing = eps.firstOrNull { st(it) == "running" }
+                    val waiting = eps.count { st(it) == "queued" }
+                    val summary =
+                        listOfNotNull(
+                            writing?.let { e -> "writing ${e.seasonEpisode ?: e.shortName()} (${cs[e.id]?.percent ?: 0}%)" },
+                            waiting.takeIf { it > 0 }?.let { "$it waiting" },
+                            written.takeIf { it > 0 }?.let { "$it written" },
+                            broadcast.takeIf { it > 0 }?.let { "$it already ${if (it == 1) "has" else "have"} captions (not needed)" },
+                        )
+                    if (summary.isNotEmpty()) Text("Captions: " + summary.joinToString(" · "), color = Jc.Muted, fontSize = 14.sp)
                     // AI captions for the episodes that have none yet (each is checked for its own first).
-                    Button("Write captions (${plural(eps.size, "episode")})", modifier = Modifier.fillMaxWidth(), icon = ActionIcon.Captions) {
-                        var queued = 0
-                        eachEpisode("Queueing", eps, { e ->
-                            val r = Jdvr.backend.writeCaptions(e.id, redo = false)
-                            if ((r?.count ?: 0) > 0) queued++
-                            r != null
-                        }) { _ ->
-                            if (queued == 0) "Every episode already has captions" else "Queued ${plural(queued, "episode")} for captions"
+                    val toWrite = if (captionStates == null) eps else eps.filter { st(it) !in setOf("written", "has-captions", "running", "queued") }
+                    if (toWrite.isNotEmpty()) {
+                        Button("Write captions (${plural(toWrite.size, "episode")})", modifier = Modifier.fillMaxWidth(), icon = ActionIcon.Captions) {
+                            var queued = 0
+                            var had = 0
+                            eachEpisode("Queueing", toWrite, { e ->
+                                val r = Jdvr.backend.writeCaptions(e.id, redo = false)
+                                if ((r?.count ?: 0) > 0) queued++ else if (r != null) had++
+                                r != null
+                            }) { _ ->
+                                captionCheck++
+                                listOfNotNull(
+                                    queued.takeIf { it > 0 }?.let { "Queued ${plural(it, "episode")} for captions; any found to have their own captions are skipped (counted above)" },
+                                    had.takeIf { it > 0 }?.let { "${plural(it, "episode")} already had captions" },
+                                ).joinToString(". ").ifEmpty { "Every episode already has captions" }
+                            }
                         }
                     }
                 }

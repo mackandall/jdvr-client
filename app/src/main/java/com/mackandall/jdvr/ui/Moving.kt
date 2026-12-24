@@ -236,6 +236,22 @@ fun CuttingBar(
     trailing = onStop?.let { stop -> { Button("Stop", icon = ActionIcon.Close, onClick = stop) } },
 )
 
+/**
+ * On the details page while the plugin writes AI captions for the recording (or it waits its
+ * turn): the same bar in the captions badge's violet. Nothing to stop: the recording isn't touched.
+ */
+@Composable
+fun CaptionsBar(
+    state: String,
+    percent: Int,
+    stage: String,
+) = WorkBar(
+    CaptionViolet,
+    if (state == "queued") "Waiting to write captions" else "Writing captions · $percent%",
+    stage.takeIf { state == "running" && it.isNotBlank() && it != "Writing captions" },
+    if (state == "queued") 0f else percent / 100f,
+)
+
 @Composable
 private fun WorkBar(
     colour: Color,
