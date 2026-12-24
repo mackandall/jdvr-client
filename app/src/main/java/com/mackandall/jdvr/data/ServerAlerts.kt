@@ -46,7 +46,7 @@ data class AlertsTv(
 @Serializable
 data class ServerAlert(
     @SerialName("Id") val id: String = "",
-    // failed, short, tuner, space, guide
+    // failed, short, tuner, space, guide, skipped, missing (a waited-for episode turned up: news, not a fault)
     @SerialName("Kind") val kind: String = "",
     // What reported it knows it by: Episode History's are "rec:" + the airing (JellyDVR Schedule ≥ 1.2.3).
     @SerialName("Key") val key: String = "",
@@ -74,6 +74,7 @@ data class ServerAlert(
                 "tuner" -> "TUNER"
                 "space" -> "SPACE"
                 "guide" -> "GUIDE"
+                "missing" -> "FOUND"
                 else -> kind.uppercase()
             }
 

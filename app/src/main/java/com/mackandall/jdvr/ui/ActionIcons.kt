@@ -25,7 +25,7 @@ enum class ActionIcon {
     Play, FromStart, Shuffle, Watched, Unwatched, Details, OpenShow, Close,
     Scan, Rescan, RemoveCommercials, Captions, Audio, Metadata, Hevc,
     Archive, Folder, Rerecord, CancelRerecord, Airings, Favourite, FavouriteOn,
-    ProgramStart, RemoveStart, Undo, Forget, Live, Season,
+    ProgramStart, RemoveStart, Undo, Forget, Live, Season, FindMissing, Waiting,
 }
 
 private class ActionGlyph(
@@ -68,6 +68,10 @@ private val GLYPHS =
         ActionIcon.Forget to ActionGlyph(listOf("M4 6h13M4 11h10M4 16h6", "m15 14 6 6M21 14l-6 6")),
         ActionIcon.Live to ActionGlyph(listOf("M5 7h14a2 2 0 0 1 2 2v8.5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z", "M8.5 3.5 12 7l3.5-3.5", "M14.2 13.25a2.2 2.2 0 1 1-4.4 0a2.2 2.2 0 1 1 4.4 0z")),
         ActionIcon.Season to ActionGlyph(listOf("M4 6h16M4 12h16M4 18h10", "M18 16v5M15.5 18.5h5")),
+        // A magnifier with a plus: find what isn't there yet.
+        ActionIcon.FindMissing to ActionGlyph(listOf("M17 10.5a6.5 6.5 0 1 1-13 0a6.5 6.5 0 1 1 13 0z", "m20 20-4.8-4.8", "M10.5 7.5v6M7.5 10.5h6")),
+        // A bell: the guide is watched for it.
+        ActionIcon.Waiting to ActionGlyph(listOf("M12 3a6 6 0 0 0-6 6v4l-2 3h16l-2-3V9a6 6 0 0 0-6-6z", "M10 19a2 2 0 0 0 4 0")),
     )
 
 private val cache = HashMap<String, androidx.compose.ui.graphics.Path>()

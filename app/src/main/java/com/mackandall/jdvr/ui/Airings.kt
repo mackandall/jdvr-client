@@ -50,6 +50,11 @@ import java.util.UUID
 
 private val Reasons = listOf("Partial", "Picture trouble", "Audio trouble", "Ads or edited version", "Other")
 
+/** For other screens: [localOf] and [dayWord] by other names (some screens have their own). */
+internal fun serverLocal(iso: String?): LocalDateTime? = localOf(iso)
+
+internal fun dayWordOf(t: LocalDateTime): String = dayWord(t)
+
 /** "Today", "Tomorrow", or the day. */
 private fun dayWord(t: LocalDateTime): String =
     when (t.toLocalDate()) {
@@ -239,7 +244,7 @@ fun AiringsDialog(
 }
 
 @Composable
-private fun AiringRow(
+internal fun AiringRow(
     a: Airing,
     action: String?,
     onAction: () -> Unit,

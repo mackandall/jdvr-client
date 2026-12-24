@@ -135,6 +135,10 @@ fun SeasonActions(
             delay(5000)
         }
     }
+    // Find missing episodes: Episode History's (with TVmaze's episode list).
+    var hasHistory by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { hasHistory = attempt { Jdvr.backend.hasEpisodeHistory() } == true }
+    var findMissing by remember { mutableStateOf(false) }
     val trashDays = rememberTrashDays()
     var okFresh by remember { mutableStateOf(false) }
     var firstFocused by remember { mutableStateOf(false) }
@@ -228,6 +232,10 @@ fun SeasonActions(
                         onDismiss()
                         onPlay(order.first())
                     }
+                }
+                val seasonNumber = eps.firstNotNullOfOrNull { it.season }
+                if (hasHistory && seasonNumber != null && eps.isNotEmpty()) {
+                    Button("Find missing episodes…", modifier = Modifier.fillMaxWidth(), icon = ActionIcon.FindMissing) { findMissing = true }
                 }
                 val mark = !allWatched
                 Button(
@@ -430,6 +438,11 @@ fun SeasonActions(
                 }
             }
             MenuColumns(left = left, right = right)
+        }
+    }
+    if (findMissing) {
+        eps.firstOrNull()?.let { e ->
+            MissingEpisodesDialog(seriesId = e.id, show = show, season = e.season, onNote = { note = it }, onDismiss = { findMissing = false })
         }
     }
     if (picking) {

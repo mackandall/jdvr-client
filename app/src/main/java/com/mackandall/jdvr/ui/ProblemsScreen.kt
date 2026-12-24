@@ -60,7 +60,7 @@ private fun whenText(iso: String?): String? = localAt(iso)?.let { "${it.day()} $
 
 /** The colour of a problem's label: red for a recording that produced nothing, amber for the rest. */
 @Composable
-private fun labelColour(a: ServerAlert): Color = if (a.severe) Jc.Recording else Jc.Amber
+private fun labelColour(a: ServerAlert): Color = if (a.severe) Jc.Recording else if (a.kind == "missing") Jc.Green else Jc.Amber
 
 /** "Sat 7:00 PM · KOKO 5.1": when it aired (or was seen) and where. */
 private fun whereWhen(a: ServerAlert): String = listOfNotNull(whenText(a.airedUtc ?: a.createdUtc), a.where?.ifBlank { null }).joinToString(" · ")

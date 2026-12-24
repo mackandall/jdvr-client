@@ -110,7 +110,115 @@ interface RecordingHistory {
 
     /** Episode History's part of Home: what needs attention, and the recordings drive. Null without it. */
     suspend fun homeExtras(): HomeExtras?
+
+    /**
+     * "Find missing episodes": the aired episodes of a show (or of [season]) never recorded or
+     * watched here, each with its airings in the guide. [seriesId]: the show, a season or an
+     * episode of it. Null without Episode History (or an older one).
+     */
+    suspend fun missingEpisodes(
+        seriesId: UUID,
+        season: Int?,
+        emptySeasons: Boolean = false,
+    ): MissingReport? = null
+
+    /** Records each missing episode of the show or season that airs with a free tuner. */
+    suspend fun recordMissing(
+        seriesId: UUID,
+        season: Int?,
+    ): Message? = null
+
+    /** The Keep watching list: shows or seasons the guide is searched for, and their episodes. */
+    suspend fun missingWatches(): MissingWatches? = null
+
+    /** Starts Keep watching for a show's or season's missing episodes. */
+    suspend fun watchMissing(
+        seriesId: UUID,
+        season: Int?,
+    ): Message? = null
+
+    /** Stops Keep watching: the show ([season] null), a season, or one [episode]; the show by its watch [key] or [seriesId]. */
+    suspend fun stopWatchingMissing(
+        key: String?,
+        seriesId: UUID?,
+        season: Int?,
+        episode: Int?,
+    ): Boolean = false
+
+    /** Searches the guide for the waited-for episodes now. */
+    suspend fun checkMissingNow(): Boolean = false
 }
+
+@Serializable
+data class MissingSeason(
+    @SerialName("Season") val season: Int = 0,
+    @SerialName("Aired") val aired: Int = 0,
+    @SerialName("Have") val have: Int = 0,
+    @SerialName("Missing") val missing: Int = 0,
+    @SerialName("AirSoon") val airSoon: Int = 0,
+    @SerialName("Watching") val watching: Boolean = false,
+)
+
+@Serializable
+data class MissingEpisode(
+    @SerialName("Season") val season: Int = 0,
+    @SerialName("Episode") val episode: Int = 0,
+    @SerialName("Title") val title: String = "",
+    @SerialName("Aired") val aired: String? = null,
+    @SerialName("Waiting") val waiting: Boolean = false,
+    @SerialName("Airings") val airings: List<Airing> = emptyList(),
+) {
+    val label get() = "S${season}E$episode"
+}
+
+@Serializable
+data class MissingReport(
+    @SerialName("Show") val show: String = "",
+    @SerialName("Season") val season: Int? = null,
+    // Why there's no list (TVmaze unreachable, or it doesn't know the show).
+    @SerialName("Problem") val problem: String? = null,
+    @SerialName("Aired") val aired: Int = 0,
+    @SerialName("Have") val have: Int = 0,
+    @SerialName("Missing") val missing: Int = 0,
+    @SerialName("AirSoon") val airSoon: Int = 0,
+    @SerialName("Scheduled") val scheduled: Int = 0,
+    // Missing episodes that air with a free tuner and have no recording set: what Record all takes.
+    @SerialName("Fit") val fit: Int = 0,
+    @SerialName("GuideUntil") val guideUntil: String? = null,
+    @SerialName("Watching") val watching: Boolean = false,
+    // Seasons you have none of, left out of the counts.
+    @SerialName("EmptySeasons") val emptySeasons: List<Int> = emptyList(),
+    @SerialName("Seasons") val seasons: List<MissingSeason> = emptyList(),
+    @SerialName("Episodes") val episodes: List<MissingEpisode> = emptyList(),
+)
+
+@Serializable
+data class WaitingEpisode(
+    @SerialName("Season") val season: Int = 0,
+    @SerialName("Episode") val episode: Int = 0,
+    @SerialName("Title") val title: String = "",
+    @SerialName("Since") val since: String = "",
+    @SerialName("LastSeen") val lastSeen: String? = null,
+    @SerialName("LastSeenChannel") val lastSeenChannel: String? = null,
+    @SerialName("ScheduledStart") val scheduledStart: String? = null,
+    @SerialName("ScheduledChannel") val scheduledChannel: String? = null,
+)
+
+@Serializable
+data class MissingWatch(
+    @SerialName("Key") val key: String = "",
+    @SerialName("Show") val show: String = "",
+    @SerialName("SeriesId") val seriesId: String = "",
+    @SerialName("Season") val season: Int? = null,
+    @SerialName("Started") val started: String = "",
+    @SerialName("Found") val found: Int = 0,
+    @SerialName("Episodes") val episodes: List<WaitingEpisode> = emptyList(),
+)
+
+@Serializable
+data class MissingWatches(
+    @SerialName("Watches") val watches: List<MissingWatch> = emptyList(),
+)
 
 @Serializable
 data class MarkSymbols(
@@ -437,6 +545,52 @@ class EpisodeHistoryPlugin(
         )
 
     override suspend fun rerecordState(itemId: UUID): RerecordState? = server.call(HttpMethod.GET, "/EpisodeHistory/Item/$itemId/Rerecord")
+
+    override suspend fun missingEpisodes(
+        seriesId: UUID,
+        season: Int?,
+        emptySeasons: Boolean,
+    ): MissingReport? =
+        server.call(
+            HttpMethod.GET,
+            "/EpisodeHistory/Missing",
+            buildMap {
+                put("seriesId", seriesId.plain())
+                season?.let { put("season", it) }
+                if (emptySeasons) put("emptySeasons", "true")
+            },
+        )
+
+    override suspend fun recordMissing(
+        seriesId: UUID,
+        season: Int?,
+    ): Message? = server.call(HttpMethod.POST, "/EpisodeHistory/Missing/Record", buildMap { put("seriesId", seriesId.plain()); season?.let { put("season", it) } })
+
+    override suspend fun missingWatches(): MissingWatches? = server.call(HttpMethod.GET, "/EpisodeHistory/Missing/Watch")
+
+    override suspend fun watchMissing(
+        seriesId: UUID,
+        season: Int?,
+    ): Message? = server.call(HttpMethod.POST, "/EpisodeHistory/Missing/Watch", buildMap { put("seriesId", seriesId.plain()); season?.let { put("season", it) } })
+
+    override suspend fun stopWatchingMissing(
+        key: String?,
+        seriesId: UUID?,
+        season: Int?,
+        episode: Int?,
+    ): Boolean =
+        server.bytes(
+            HttpMethod.DELETE,
+            "/EpisodeHistory/Missing/Watch",
+            buildMap {
+                key?.let { put("key", it) }
+                seriesId?.let { put("seriesId", it.plain()) }
+                season?.let { put("season", it) }
+                episode?.let { put("episode", it) }
+            },
+        ) != null
+
+    override suspend fun checkMissingNow(): Boolean = server.bytes(HttpMethod.POST, "/EpisodeHistory/Missing/Watch/Check") != null
 
     override suspend fun rerecord(
         itemId: UUID,

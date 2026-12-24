@@ -88,11 +88,24 @@ fun ScheduledScreen(
         }
     }
 
+    var waitingList by remember { mutableStateOf(false) }
+    var waitingCheck by remember { mutableStateOf(0) }
+    var waitingCount by remember { mutableStateOf(0) }
+    LaunchedEffect(waitingCheck) { waitingCount = attempt { Jdvr.backend.missingWatches() }?.watches?.sumOf { it.episodes.size } ?: 0 }
     Column(Modifier.fillMaxSize().padding(start = 28.dp, top = 24.dp, end = 28.dp)) {
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Text("Scheduled", color = Jc.Title, fontSize = 28.sp, fontWeight = FontWeight.SemiBold)
             items?.let { Text("${it.size} recording" + (if (it.size == 1) "" else "s"), color = Jc.Muted, fontSize = 15.sp, modifier = Modifier.padding(bottom = 4.dp)) }
             note?.let { Text(it, color = Jc.Muted, fontSize = 15.sp, modifier = Modifier.padding(bottom = 4.dp)) }
+            androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+            // Episode History's Keep watching list, while it holds anything.
+            if (waitingCount > 0) Button("Waiting for ${waitingCount} missing episode" + (if (waitingCount == 1) "" else "s") + "…", compact = true, icon = ActionIcon.Waiting) { waitingList = true }
+        }
+        if (waitingList) {
+            WaitingListDialog(onNote = { note = it }, onDismiss = {
+                waitingList = false
+                waitingCheck++
+            })
         }
         Spacer(12)
         val list = items

@@ -41,6 +41,7 @@ import com.mackandall.jdvr.data.ItemDetails
 import com.mackandall.jdvr.data.Jdvr
 import com.mackandall.jdvr.data.LibItem
 import com.mackandall.jdvr.data.Prefs
+import com.mackandall.jdvr.data.attempt
 import com.mackandall.jdvr.data.attemptResult
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -117,6 +118,10 @@ fun QuickActions(
         onDismiss()
     }
 
+    // Find missing episodes, on a show: Episode History's.
+    var hasHistory by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { hasHistory = attempt { Jdvr.backend.hasEpisodeHistory() } == true }
+    var findMissing by remember { mutableStateOf(false) }
     val scroll = rememberScrollState()
     // With the recording's (or show's) actions: two columns, the item's own on the left, so the
     // menu stays on the screen however long it gets.
@@ -201,6 +206,9 @@ fun QuickActions(
                                 }.onFailure { note = "Couldn't change it: ${it.message}" }
                         }
                     }
+                    if (item.type == "Series" && hasHistory) {
+                        Button("Find missing episodes…", modifier = Modifier.fillMaxWidth(), icon = ActionIcon.FindMissing) { findMissing = true }
+                    }
                 }
                 val more: @Composable ColumnScope.() -> Unit = {
                     // "Watch live" closes the menu first: it is a dialog, and would sit over the player.
@@ -225,6 +233,9 @@ fun QuickActions(
                 }
             }
         }
+    }
+    if (findMissing) {
+        d?.item?.let { show -> MissingEpisodesDialog(seriesId = show.id, show = show.name, season = null, onNote = { note = it }, onDismiss = { findMissing = false }) }
     }
     LaunchedEffect(d != null, failed) {
         // The dialog's window needs a frame or two before anything in it can take focus, and an
