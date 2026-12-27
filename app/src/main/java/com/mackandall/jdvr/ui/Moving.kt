@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
@@ -45,12 +46,14 @@ import kotlinx.coroutines.flow.StateFlow
 
 private val MoveBlue = Color(0xFF00A4DC)
 private val CutAmber = Color(0xFFE0A100)
+private val StartTeal = Color(0xFF0D806C)
 
-/** "Checking", "Cutting 42%", "Finishing 80%". */
-private fun CutJob.label(): String =
-    when (phase) {
-        "cutting" -> "Cutting ${(fraction * 100).toInt()}%"
-        "finishing" -> "Finishing ${(fraction * 100).toInt()}%"
+/** "Looking for program start", "Checking", "Cutting 42%", "Finishing 80%". */
+internal fun CutJob.label(): String =
+    when {
+        lookingForStart -> "Looking for program start"
+        phase == "cutting" -> "Cutting ${(fraction * 100).toInt()}%"
+        phase == "finishing" -> "Finishing ${(fraction * 100).toInt()}%"
         else -> "Checking"
     }
 
@@ -138,14 +141,22 @@ fun MoveWatcherEffect() {
 @Composable
 fun BoxScope.MovingOverlay(p: MoveProgress) = WorkOverlay(MoveBlue, "⇢", if (p.started) "Moving ${(p.fraction * 100).toInt()}%" else "Waiting to move", p.fraction)
 
-/** The same over a card whose recording is being cut: amber, scissors, the phase and percent. */
+/**
+ * The same over a card whose recording is being cut: amber, scissors, the phase and percent.
+ * Teal with a flag while the plugin is only looking for the program start.
+ */
 @Composable
-fun BoxScope.CuttingOverlay(c: CutJob) = WorkOverlay(CutAmber, "✂", c.label(), c.fraction)
+fun BoxScope.CuttingOverlay(c: CutJob) =
+    if (c.lookingForStart) {
+        WorkOverlay(StartTeal, null, c.label(), 0f)
+    } else {
+        WorkOverlay(CutAmber, "✂", c.label(), c.fraction)
+    }
 
 @Composable
 private fun BoxScope.WorkOverlay(
     colour: Color,
-    icon: String,
+    icon: String?, // null: the program-start flag
     label: String,
     progress: Float,
 ) {
@@ -178,13 +189,18 @@ private fun BoxScope.WorkOverlay(
         }
     }
     Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(icon, color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+        if (icon != null) {
+            Text(icon, color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+        } else {
+            ActionGlyph(ActionIcon.ProgramStart, Color.White, 30.dp, Modifier.padding(bottom = 4.dp))
+        }
         Text(
             label,
             color = Color.White,
             fontSize = 13.sp,
             fontWeight = FontWeight.Bold,
-            modifier = Modifier.background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 2.dp),
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(horizontal = 6.dp).background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 2.dp),
         )
     }
     Box(
@@ -220,19 +236,24 @@ fun CuttingBar(
     c: CutJob,
     onStop: (() -> Unit)?,
 ) = WorkBar(
-    CutAmber,
-    "✂ " +
-        when (c.kind) {
-            "audio-format" -> "Fixing the audio format · "
-            "commercials" -> "Cutting the commercials out · "
-            else -> "Cutting to the program start · "
-        } + c.label(),
+    if (c.lookingForStart) StartTeal else CutAmber,
+    if (c.lookingForStart) {
+        c.label() + "…"
+    } else {
+        "✂ " +
+            when (c.kind) {
+                "audio-format" -> "Fixing the audio format · "
+                "commercials" -> "Cutting the commercials out · "
+                else -> "Cutting to the program start · "
+            } + c.label()
+    },
     when {
         c.phase == "finishing" -> "Putting the cut copy in place: can't be stopped now"
         c.bytes > 0 && c.phase == "cutting" -> "${gb(c.doneBytes)} of about ${gb(c.bytes)}"
         else -> null
     },
     c.fraction,
+    icon = if (c.lookingForStart) ActionIcon.ProgramStart else null,
     trailing = onStop?.let { stop -> { Button("Stop", icon = ActionIcon.Close, onClick = stop) } },
 )
 
@@ -258,6 +279,7 @@ private fun WorkBar(
     title: String,
     detail: String?,
     progress: Float,
+    icon: ActionIcon? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val shift by rememberInfiniteTransition(label = "movingBar").animateFloat(
@@ -273,7 +295,10 @@ private fun WorkBar(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(title, color = Jc.Text, fontSize = 16.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                icon?.let { ActionGlyph(it, Jc.Text, 18.dp) }
+                Text(title, color = Jc.Text, fontSize = 16.sp)
+            }
             Canvas(Modifier.width(260.dp).height(8.dp).clip(RoundedCornerShape(4.dp))) {
                 drawRect(Jc.Text.copy(alpha = 0.12f))
                 val filled = size.width * fraction
@@ -303,12 +328,13 @@ private fun WorkBar(
 fun MovingTag(p: MoveProgress) = WorkTag(MoveBlue, if (p.started) "⇢ Moving ${(p.fraction * 100).toInt()}%" else "⇢ Waiting to move")
 
 @Composable
-fun CuttingTag(c: CutJob) = WorkTag(CutAmber, "✂ " + c.label())
+fun CuttingTag(c: CutJob) = if (c.lookingForStart) WorkTag(StartTeal, c.label(), ActionIcon.ProgramStart) else WorkTag(CutAmber, "✂ " + c.label())
 
 @Composable
 private fun WorkTag(
     colour: Color,
     text: String,
+    icon: ActionIcon? = null,
 ) {
     val pulse by rememberInfiniteTransition(label = "movingTag").animateFloat(
         initialValue = 0.55f,
@@ -316,14 +342,14 @@ private fun WorkTag(
         animationSpec = infiniteRepeatable(tween(700), RepeatMode.Reverse),
         label = "pulse",
     )
-    Text(
-        text,
-        color = Color.White,
-        fontSize = 12.sp,
-        fontWeight = FontWeight.Bold,
-        maxLines = 1,
-        modifier = Modifier.background(colour.copy(alpha = pulse), RoundedCornerShape(6.dp)).padding(horizontal = 7.dp, vertical = 2.dp),
-    )
+    Row(
+        Modifier.background(colour.copy(alpha = pulse), RoundedCornerShape(6.dp)).padding(horizontal = 7.dp, vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        icon?.let { ActionGlyph(it, Color.White, 12.dp) }
+        Text(text, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+    }
 }
 
 /**

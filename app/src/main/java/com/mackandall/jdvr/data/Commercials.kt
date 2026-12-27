@@ -275,6 +275,9 @@ data class CutJob(
     @SerialName("Bytes") val bytes: Long = 0,
     @SerialName("DoneBytes") val doneBytes: Long = 0,
 ) {
+    /** Only looking for where the programme starts: nothing is being cut (yet, or at all). */
+    val lookingForStart get() = kind == "program-start" && phase == "checking"
+
     val fraction get() = if (bytes > 0) (doneBytes.toFloat() / bytes).coerceIn(0f, 1f) else 0f
 }
 
